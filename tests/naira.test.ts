@@ -29,5 +29,5 @@ test('imported project IDs can be edited and selected for leads', () => {
   expect(projectDetailsSchema.safeParse({ ...project,id:'not-a-project-id' }).success).toBe(false)
   expect(projectDetailsSchema.safeParse({ ...project,status:'active' }).success).toBe(false)
   expect(projectDetailsSchema.parse({ ...project,status:'active',standard_price:'100,000.00' }).standard_price).toBe('100000.00')
-  expect(prospectSchema.parse({ projectId:id,fullName:'Client Example',phone:'08000000000',propertyType:'Land',leadSource:'Call' }).projectId).toBe(id)
+  expect(prospectSchema.parse({ projectId:id,fullName:'Client Example',phone:'08000000000',email:'client@example.com',propertyType:'Land',leadSource:'Call' }).projectId).toBe(id)
 })

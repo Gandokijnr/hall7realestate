@@ -1422,6 +1422,8 @@ export type Database = {
       erp_operational_metrics: { Args: Record<never, never>; Returns: Json }
       erp_public_interest: { Args: { kind: string; project: string; contact_name: string; contact_phone: string; message: string; inspection_date: string; inspection_time: string; actor: string }; Returns: string }
       erp_register_prospect: { Args: { payload: Json }; Returns: Json }
+      erp_register_portal_prospect: { Args: { payload: Json }; Returns: Json }
+      erp_prospect_portal_contact: { Args: { target: string }; Returns: Json }
       erp_role: { Args: Record<never, never>; Returns: string }
       erp_sales_action: { Args: { target: string; command: string; payload: Json }; Returns: Json }
       erp_send_memo: { Args: { to_user: string; thread: string; title: string; message: string }; Returns: string }

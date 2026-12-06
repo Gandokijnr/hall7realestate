@@ -69,6 +69,28 @@ beforeAll(async () => {
 
 afterAll(async () => { await db.close() })
 
+test('client portal registration links a verified signup to the same prospect transaction', async () => {
+  const payload = {
+    projectId:project, fullName:'Portal Prospect', phone:'08057770999',
+    email:'portal-prospect@test.invalid', propertyType:'Land', leadSource:'Call',
+  }
+  const registered = await execute('ia','SELECT erp_register_portal_prospect($1) AS result',[payload])
+  const { result } = registered.rows[0] as { result: { prospect:{ id:string }; transaction:{ id:string }; portal:{ status:string; email:string } } }
+  expect(result.portal).toMatchObject({ status:'invite',email:payload.email })
+  expect((await execute('another','SELECT erp_prospect_portal_contact($1) AS result',[result.transaction.id])).rows)
+    .toEqual([{ result:null }])
+  ids.portalProspect = '00000000-abcd-4000-8000-000000000121'
+  await db.query('INSERT INTO auth.users VALUES($1,$2,$3,now())',[ids.portalProspect,payload.email,{}])
+  await execute('portalProspect','SELECT erp_link_customer()')
+  expect((await execute('portalProspect','SELECT id FROM property_transactions WHERE id=$1',[result.transaction.id])).rows)
+    .toEqual([{ id:result.transaction.id }])
+  expect((await db.query('SELECT id FROM customers WHERE email=$1',[payload.email])).rows).toHaveLength(1)
+  expect((await execute('ia','SELECT erp_prospect_portal_contact($1)->>\'status\' AS status',[result.transaction.id])).rows)
+    .toEqual([{ status:'existing' }])
+  await db.query('DELETE FROM property_transactions WHERE id=$1',[result.transaction.id])
+  await db.query('DELETE FROM prospects WHERE id=$1',[result.prospect.id])
+})
+
 test('enforces ownership and rejects direct stage writes', async () => {
   expect((await execute('other','SELECT id FROM property_transactions WHERE id=$1',[sale])).rows).toHaveLength(0)
   expect((await execute('another','SELECT id FROM prospects')).rows).toHaveLength(0)

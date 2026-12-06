@@ -1,7 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
 
-async function signInFixture(page: Page, baseURL: string, role: 'ia' | 'customer' | 'admin' | 'director' | 'hod') {
-  const id = '00000000-0000-4000-8000-00000000010' + { ia:'1',customer:'2',admin:'3',director:'4',hod:'5' }[role]
+async function signInFixture(page: Page, baseURL: string, role: 'ia' | 'customer' | 'admin' | 'director' | 'hod' | 'finance' | 'legal' | 'coo' | 'superAdmin') {
+  const id = '00000000-0000-4000-8000-00000000010' + {
+    ia:'1',customer:'2',admin:'3',director:'4',hod:'5',finance:'6',legal:'7',coo:'8',superAdmin:'9',
+  }[role]
   const expires = Math.floor(Date.now() / 1000) + 3600
   const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
   const token = [encode({ alg:'HS256',typ:'JWT' }),encode({ sub:id,exp:expires,role:'authenticated' }),encode('local-fixture')].join('.')
@@ -58,6 +60,36 @@ test('the customer sidebar shows property services', async ({ page,baseURL }) =>
   await expect(sidebar.getByRole('link',{ name:'My properties' })).toHaveAttribute('aria-current','page')
   await expect(sidebar.getByRole('link',{ name:'Book an inspection' })).toBeVisible()
   await expect(sidebar.getByRole('link',{ name:'Internal memos' })).toHaveCount(0)
+})
+
+test('each department has shortcuts for its work and shortcuts open the matching records', async ({ page,baseURL }) => {
+  const workspaces = [
+    ['ia','marketing-sales','Register a lead'],
+    ['hod','marketing-sales','Review concessions'],
+    ['admin','administration','Open client files'],
+    ['director','management','Review concessions and counteroffers'],
+    ['coo','management','Track investment documents'],
+    ['finance','finance','Review payments'],
+    ['legal','legal','Open investment documents'],
+    ['superAdmin','marketing-sales','Manage users and roles'],
+  ] as const
+  const shortcuts = page.getByRole('region',{ name:'Quick actions' })
+  for (const [role, section, action] of workspaces) {
+    await signInFixture(page,baseURL!,role)
+    await page.goto('/dashboard/' + section)
+    await expect(shortcuts.getByText(action,{ exact:true })).toBeVisible()
+  }
+
+  await signInFixture(page,baseURL!,'finance')
+  await page.setViewportSize({ width:390,height:844 })
+  await page.goto('/dashboard/finance')
+  const query = page.waitForRequest(request => new URL(request.url()).searchParams.get('stage') === 'payment')
+  await shortcuts.getByRole('button',{ name:/Review payments/ }).click()
+  await query
+  await expect(page.getByText('Showing stage: Payment')).toBeVisible()
+  await expect(page.getByRole('heading',{ name:/Transactions/ })).toBeFocused()
+  await page.getByRole('button',{ name:'Clear filters' }).click()
+  await expect(page.getByText('Showing stage: Payment')).toHaveCount(0)
 })
 
 test('a workspace tab opens while its data request is still pending', async ({ page,baseURL }) => {
@@ -137,12 +169,15 @@ test('an IA saves a lead with property type, proposed price and source', async (
     id:'1c072e99-98c9-d3d9-bb20-0a6d81ddf5d7',name:'The Cape',location:'Apo Saraji',
     standard_price:80000,property_types:['Land','House'],
   }] } }))
-  await page.route(url => url.pathname === '/api/prospects',route => route.fulfill({ json:{
-    transaction:{ id:'00000000-0000-4000-8000-000000000111' },
+  await page.route('**/api/transactions/00000000-0000-4000-8000-000000000111',route => route.fulfill({ json:{
+    sale:{ id:'00000000-0000-4000-8000-000000000111',advisor_id:'00000000-0000-4000-8000-000000000101',
+      reference_number:'TRX-2026-01',stage:'prospect',standard_price:80000,final_price:null },
+    identity:{ email:'prospect@example.com' },payments:[],documents:[],history:[],activity:[],verified:0,balance:null,
   } }))
   await page.getByRole('link',{ name:'Register a lead' }).click()
   await page.getByLabel('Full name').fill('Prospect Example')
   await page.getByLabel('Phone',{ exact:true }).fill('08000000000')
+  await page.getByLabel('Email').fill('prospect@example.com')
   await page.getByRole('combobox',{ name:'Project',exact:true }).selectOption({ label:'The Cape' })
   await page.getByRole('combobox',{ name:'Property type' }).selectOption({ label:'Land' })
   await expect(page.getByLabel('Quantity')).toHaveCount(0)
@@ -155,10 +190,11 @@ test('an IA saves a lead with property type, proposed price and source', async (
   await page.getByRole('button',{ name:'Save lead' }).click()
   const lead = (await submitted).postDataJSON()
   expect(lead).toMatchObject({
-    propertyType:'Land',proposedAmount:'70000.00',leadSource:'WhatsApp',
+    propertyType:'Land',proposedAmount:'70000.00',leadSource:'WhatsApp',email:'prospect@example.com',
   })
   expect(lead).not.toHaveProperty('quantity')
   expect(lead).not.toHaveProperty('altPhone')
+  await expect(page.getByText('A portal setup link was sent to prospect@example.com.')).toBeVisible()
 })
 
 test('Administration sees a new prospect alert at the top of its workspace', async ({ page,baseURL }) => {

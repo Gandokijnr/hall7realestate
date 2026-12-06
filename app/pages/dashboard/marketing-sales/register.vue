@@ -35,11 +35,11 @@ async function save() {
   saving.value = true
   error.value = ''
   try {
-    const result = await request<{ transaction: { id: string } }>('/api/prospects', {
-      method: 'POST', body: { ...form,email:form.email || undefined,areaSqm:form.areaSqm || undefined,
+    const result = await request<{ transaction: { id: string }; portal: 'sent' | 'existing' | 'failed' }>('/api/prospects', {
+      method: 'POST', body: { ...form,areaSqm:form.areaSqm || undefined,
         proposedAmount:form.proposedAmount || undefined,enquiryId },
     })
-    await navigateTo('/transactions/' + result.transaction.id)
+    await navigateTo({ path: '/transactions/' + result.transaction.id, query: { portal: result.portal } })
   } catch {
     error.value = 'The prospect could not be registered. Check the details and try again.'
   } finally {
@@ -54,7 +54,9 @@ async function save() {
     <div class="cards">
       <label>Full name <input v-model="form.fullName" required maxlength="150"></label>
       <label>Phone <input v-model="form.phone" type="tel" required maxlength="20"></label>
-      <label>Email <input v-model="form.email" type="email"></label>
+      <label>Email <input v-model.trim="form.email" type="email" required autocomplete="off">
+        <small>The client uses this address to set up their portal login.</small>
+      </label>
       <label>Address <input v-model="form.address" maxlength="300"></label>
       <label>Occupation <input v-model="form.occupation" maxlength="120"></label>
       <label>Project <select v-model="form.projectId" :disabled="!data?.projects.length" required>

@@ -2,7 +2,7 @@ import type { RoleKey } from './roles'
 
 export interface TransactionDetail {
   sale: {
-    id: string; reference_number: string; stage: string; standard_price: number; final_price: number | null
+    id: string; advisor_id: string; reference_number: string; stage: string; standard_price: number; final_price: number | null
     application_status: string | null; offer_status: string | null; agreement_status: string | null
     property_projects: { name: string; location: string } | null
   }

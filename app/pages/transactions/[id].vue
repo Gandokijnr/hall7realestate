@@ -8,6 +8,20 @@ const auth = useAuthStore()
 const route = useRoute()
 const endpoint = '/api/transactions/' + route.params.id
 const request = useErpApi()
+const portalDelivery = ref(route.query.portal)
+const sendingPortalLink = ref(false)
+async function resendPortalLink() {
+  if (sendingPortalLink.value) return
+  sendingPortalLink.value = true
+  try {
+    const result = await request<{ portal: 'sent' | 'existing' | 'failed' }>(endpoint + '/portal-invite', { method: 'POST' })
+    portalDelivery.value = result.portal
+  } catch {
+    portalDelivery.value = 'failed'
+  } finally {
+    sendingPortalLink.value = false
+  }
+}
 const client = useSupabase()
 const { data, status, error, refresh } = await useLazyAsyncData(endpoint + '-' + auth.profile?.id,
   () => request<TransactionDetail>(endpoint), { server: false })
@@ -181,19 +195,39 @@ function label(value: string) {
   <p v-if="error" role="alert">The transaction is unavailable.</p>
   <p v-else-if="status === 'pending'">Loading transaction…</p>
   <template v-if="data">
-    <header class="stack">
+    <header class="panel stack transaction-heading">
       <p class="eyebrow">{{ data.sale.reference_number }}</p>
-      <h1>{{ data.sale.property_projects?.name }}</h1>
-      <p>{{ data.sale.property_projects?.location }} · {{ data.prospect?.interested_unit || 'Unit pending' }}</p>
-      <p v-if="data.prospect?.area_sqm">{{ data.prospect.area_sqm }} m²</p>
-      <ol class="actions" aria-label="Transaction progress">
-        <li v-for="(name,stage) in saleStages"
-          :key="stage" :aria-current="stage === data.sale.stage ? 'step' : undefined" class="capitalize">
-          <strong v-if="stage === data.sale.stage">{{ name }}</strong>
-          <span v-else>{{ stage === 'concession' ? 'Concession (optional)' : name }}</span>
-        </li>
-      </ol>
+      <h1>{{ data.sale.property_projects?.name || 'Property transaction' }}</h1>
+      <p>{{ [data.sale.property_projects?.location, data.prospect?.interested_unit, data.prospect?.area_sqm && data.prospect.area_sqm + ' m²'].filter(Boolean).join(' · ') }}</p>
+      <p class="transaction-stage">Current stage <strong>{{ saleStages[data.sale.stage as keyof typeof saleStages] || label(data.sale.stage) }}</strong></p>
+      <nav v-if="otherActions.length || counterofferAction || data.application || data.offer || data.payments.length || data.agreement || data.documents.length" class="actions" aria-label="Transaction sections">
+        <a v-if="otherActions.length && !counterofferOpen" href="#transaction-actions">Available actions</a>
+        <a v-if="counterofferAction" href="#transaction-concession">Concession decision</a>
+        <a v-if="data.application" href="#client-kyc">Application and KYC</a>
+        <a v-if="data.offer" href="#client-offer">Offer letter</a>
+        <a v-if="data.payments.length" href="#client-payments">Payments and receipts</a>
+        <a v-if="data.agreement" href="#transaction-agreement">Sales agreement</a>
+        <a v-if="data.documents.length" href="#transaction-documents">Investment documents</a>
+      </nav>
+      <details>
+        <summary>View transaction progress</summary>
+        <ol class="transaction-steps" aria-label="Transaction progress">
+          <li v-for="(name,stage) in saleStages" :key="stage" :aria-current="stage === data.sale.stage ? 'step' : undefined">
+            {{ stage === 'concession' ? 'Concession (optional)' : name }}
+          </li>
+        </ol>
+      </details>
     </header>
+    <section v-if="auth.role === 'ia' && data.sale.advisor_id === auth.profile?.id && data.identity?.email" class="panel stack" aria-label="Client portal access">
+      <p v-if="portalDelivery === 'sent'" role="status">A portal setup link was sent to {{ data.identity.email }}.</p>
+      <p v-else-if="portalDelivery === 'existing'" role="status">The client can use their existing portal login.</p>
+      <p v-else-if="portalDelivery === 'failed'" role="alert">The prospect is saved, but the portal setup link could not be sent. Try sending it again here.</p>
+      <div v-if="portalDelivery !== 'existing'">
+        <button type="button" :disabled="sendingPortalLink" @click="resendPortalLink">
+          {{ sendingPortalLink ? 'Sending…' : 'Send client portal setup link' }}
+        </button>
+      </div>
+    </section>
     <div class="cards">
       <section class="panel stack">
         <h2>{{ data.verified > 0 ? 'Client and advisor' : 'Prospect and advisor' }}</h2>
@@ -216,7 +250,7 @@ function label(value: string) {
         <h2>Concession</h2>
         <p>The assigned advisor can start a negotiation. The HOD then forwards it for Director review.</p>
       </section>
-      <section v-if="data.concession && (auth.role !== 'customer' || data.concession.approved_amount || data.concession.counteroffer_token)" class="panel stack">
+      <section v-if="data.concession && (auth.role !== 'customer' || data.concession.approved_amount || data.concession.counteroffer_token)" id="transaction-concession" class="panel stack">
         <h2>Concession</h2>
         <p class="capitalize">{{ label(data.concession.status) }}</p>
         <p v-if="data.concession.proposed_amount">Proposed · {{ formatNaira(data.concession.proposed_amount) }}</p>
@@ -255,8 +289,9 @@ function label(value: string) {
         <a v-if="data.payments.length" href="#client-payments">Payments and receipts</a>
       </nav>
     </section>
-    <section v-if="otherActions.length && !counterofferOpen" class="panel stack">
+    <section v-if="otherActions.length && !counterofferOpen" id="transaction-actions" class="panel stack">
       <h2>Available actions</h2>
+      <p>Choose what you want to do at this stage.</p>
       <form class="stack" @submit.prevent="submit">
         <label>Action <select v-model="selection" required>
           <option value="">Choose an action</option>
@@ -377,7 +412,7 @@ function label(value: string) {
       </table></div>
     </section>
 
-    <section v-if="data.agreement" class="panel stack">
+    <section v-if="data.agreement" id="transaction-agreement" class="panel stack">
       <h2>Sales agreement</h2>
       <p>Version {{ data.agreement.version }} · {{ label(data.agreement.status) }}</p>
       <dl class="cards">
@@ -394,7 +429,7 @@ function label(value: string) {
       <div><button class="button" type="button" @click="downloadPdf('agreement', data.agreement.id)">Download agreement PDF</button></div>
     </section>
 
-    <section v-if="data.documents.length" class="panel stack">
+    <section v-if="data.documents.length" id="transaction-documents" class="panel stack">
       <h2>Investment documents</h2>
       <div v-for="document in data.documents" :key="document.id" class="actions">
         <strong>{{ document.title }}</strong><span class="capitalize">{{ label(document.status) }}</span>
@@ -425,3 +460,16 @@ function label(value: string) {
     </section>
   </template>
 </template>
+
+<style scoped>
+.transaction-heading { padding:clamp(1.1rem,3vw,1.8rem); }
+.transaction-heading .actions { gap:.45rem 1rem; }
+.transaction-heading .actions a { font-weight:650; text-decoration:underline; text-underline-offset:.2em; }
+.transaction-heading summary { width:fit-content; color:#20513d; font-weight:650; cursor:pointer; }
+.transaction-stage { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; color:#435c50; }
+.transaction-stage strong { padding:.2rem .55rem; border-radius:.4rem; background:#e7f2eb; color:#234d3c; }
+.transaction-steps { display:flex; flex-wrap:wrap; gap:.35rem; margin-top:.6rem; }
+.transaction-steps li { padding:.25rem .55rem; border:1px solid #dce7e0; border-radius:.4rem; font-size:.85rem; }
+.transaction-steps li[aria-current] { background:#175642; color:#fff; }
+section[id] { scroll-margin-top:5rem; }
+</style>

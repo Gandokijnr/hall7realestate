@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { formatDate, formatNaira } from '~/utils/roles'
+import { workspaceOverview } from '~/utils/workspace-overview'
 import { saleStages as stages } from '~~/shared/sale-stages'
 
 const props = defineProps<{ title: string }>()
+const NuxtLink = resolveComponent('NuxtLink')
 const auth = useAuthStore()
 const client = useSupabase()
 const request = useErpApi()
@@ -24,13 +26,20 @@ const search = ref('')
 const searchInput = ref('')
 const pipeline = ref(false)
 const counteroffers = ref(false)
-function toggleCounteroffers() {
-  counteroffers.value = !counteroffers.value
-  if (counteroffers.value) {
-    stage.value = ''
-    pipeline.value = false
-  }
+const overview = computed(() => workspaceOverview[auth.role])
+const transactionsHeading = ref<HTMLElement>()
+function showTransactions(nextStage = '', showCounteroffers = false) {
+  stage.value = nextStage
+  counteroffers.value = showCounteroffers
+  searchInput.value = ''
+  search.value = ''
+  pipeline.value = false
   page.value = 1
+  transactionsHeading.value?.focus({ preventScroll: true })
+  transactionsHeading.value?.scrollIntoView({ block: 'start' })
+}
+function toggleCounteroffers() {
+  showTransactions('', !counteroffers.value)
 }
 function canCounteroffer(sale: Sale) {
   return auth.role === 'director' && ['pending_director_approval', 'counteroffer_proposed'].includes(sale.concession_status ?? '')
@@ -50,11 +59,21 @@ const monetary = new Set(['expected_revenue','proposed_concession_value','approv
 const metricLabels: Record<string,string> = {
   director_queue:'Concessions for Director review',
   counteroffers_awaiting_reply:'Counteroffers awaiting client reply',
+  proposed_concession_value:'Total proposed discounts',
+  approved_concession_value:'Total approved discounts',
+  pending_documentation:'Investment documents pending',
+  outstanding:'Outstanding balance',
 }
 const { data, error, status, refresh } = await useLazyAsyncData('workspace-' + auth.profile?.id, () => request<Workspace>('/api/workspace', {
   query: { page: page.value, stage: stage.value || undefined, search: search.value || undefined, counteroffers: counteroffers.value ? 'true' : undefined },
 }), { server: false, watch: [page, stage, search, counteroffers] })
 const notificationError = ref('')
+const unread = computed(() => (data.value?.notifications ?? []).filter(item => !item.is_read))
+const prospectAlerts = computed(() => unread.value.filter(item => item.title === 'New prospect registered'))
+const pipelineStages = computed(() => Object.entries(stages).flatMap(([key, name]) => {
+  const sales = (data.value?.transactions ?? []).filter(sale => sale.stage === key)
+  return sales.length ? [{ key, name, sales }] : []
+}))
 let removeSubscription: (() => void) | undefined
 onMounted(() => {
   const userId = auth.profile?.id
@@ -90,16 +109,20 @@ function filter() {
 </script>
 
 <template>
-  <header class="overview-heading">
-    <h1>{{ props.title }}</h1>
-    <NuxtLink v-if="auth.role === 'ia'" to="/dashboard/marketing-sales/register" class="button overview-primary">
-      <UIcon name="i-lucide-plus" aria-hidden="true" /> Register a lead
-    </NuxtLink>
+  <header class="overview-banner">
+    <div>
+      <h1>{{ props.title }}</h1>
+      <p>{{ overview.description }}</p>
+    </div>
+    <nav class="overview-jump" aria-label="On this page">
+      <a href="#workspace-transactions">{{ auth.role === 'customer' ? 'My purchases' : 'Find transactions' }}</a>
+      <a href="#workspace-notifications">Notifications <span v-if="unread.length">({{ unread.length }} unread)</span></a>
+    </nav>
   </header>
-  <section v-if="data?.notifications.some(item => !item.is_read && item.title === 'New prospect registered')"
+  <section v-if="prospectAlerts.length"
     class="panel stack notice-prospect" aria-label="New prospect registrations">
     <h2>New prospect registrations</h2>
-    <article v-for="item in data.notifications.filter(item => !item.is_read && item.title === 'New prospect registered')"
+    <article v-for="item in prospectAlerts"
       :key="item.id" class="overview-heading">
       <strong>{{ item.body }}</strong>
       <div class="actions">
@@ -108,30 +131,39 @@ function filter() {
       </div>
     </article>
   </section>
-  <div v-if="data?.metrics && metricKeys.length" class="overview-metrics" aria-label="Workspace metrics">
-    <article v-for="key in metricKeys" :key="key" class="panel overview-metric">
-      <span>{{ metricLabels[key] ?? key.replaceAll('_',' ').replace(/^[a-z]/, letter => letter.toUpperCase()) }}</span>
-      <strong>{{ monetary.has(key) ? formatNaira(data.metrics[key]) : (data.metrics[key] ?? 0) }}</strong>
-    </article>
-  </div>
-  <div v-else-if="data" class="overview-metrics" aria-label="Transactions by stage">
-    <button v-for="(name, key) in stages" :key="key" type="button" class="panel overview-metric text-left"
-      :aria-pressed="stage === key" @click="stage = stage === key ? '' : key; page = 1">
-      <span>{{ name }}</span><strong>{{ data.counts[key] ?? 0 }}</strong>
-    </button>
-  </div>
-  <section v-if="data && ['ia','hod','director','coo','super_admin','admin_officer'].includes(auth.role)" class="panel stack" aria-label="Sales by stage">
-    <h2>Sales by stage</h2>
-    <div class="view-controls stage-controls">
-      <button v-for="(name,key) in stages" :key="key" type="button" :aria-pressed="stage === key"
-        @click="stage = stage === key ? '' : key; page = 1">
-        {{ name }} <span class="overview-count">{{ data.counts[key] ?? 0 }}</span>
-      </button>
+  <section class="stack" aria-label="Quick actions">
+    <h2>Quick actions</h2>
+    <div class="work-grid">
+      <component :is="'to' in item ? NuxtLink : 'button'" v-for="item in overview.items" :key="item.label"
+        :to="'to' in item ? item.to : undefined" :type="'to' in item ? undefined : 'button'"
+        class="panel work-item" @click="'stage' in item ? showTransactions(item.stage) : 'counteroffers' in item ? showTransactions('', true) : undefined">
+        <span class="work-icon"><UIcon :name="'i-lucide-' + item.icon" aria-hidden="true" /></span>
+        <span class="work-copy"><strong>{{ item.label }}</strong><span>{{ item.detail }}</span></span>
+        <UIcon name="i-lucide-arrow-right" class="work-arrow" aria-hidden="true" />
+      </component>
     </div>
+  </section>
+  <section v-if="data?.metrics && metricKeys.length" class="panel stack overview-summary" aria-label="Workspace summary">
+    <h2>At a glance</h2>
+    <dl class="overview-metrics">
+      <div v-for="key in metricKeys.slice(0, 3)" :key="key" class="overview-metric">
+        <dt>{{ metricLabels[key] ?? key.replaceAll('_',' ').replace(/^[a-z]/, letter => letter.toUpperCase()) }}</dt>
+        <dd>{{ monetary.has(key) ? formatNaira(data.metrics[key]) : (data.metrics[key] ?? 0) }}</dd>
+      </div>
+    </dl>
+    <details v-if="metricKeys.length > 3">
+      <summary>More workspace metrics</summary>
+      <dl class="overview-metrics">
+        <div v-for="key in metricKeys.slice(3)" :key="key" class="overview-metric">
+          <dt>{{ metricLabels[key] ?? key.replaceAll('_',' ').replace(/^[a-z]/, letter => letter.toUpperCase()) }}</dt>
+          <dd>{{ monetary.has(key) ? formatNaira(data.metrics[key]) : (data.metrics[key] ?? 0) }}</dd>
+        </div>
+      </dl>
+    </details>
   </section>
   <section class="panel stack" aria-label="Transactions">
     <div class="overview-heading">
-      <h2>Transactions <small v-if="data" class="overview-count">{{ data.total }}</small></h2>
+      <h2 id="workspace-transactions" ref="transactionsHeading" tabindex="-1">Transactions <small v-if="data" class="overview-count">{{ data.total }}</small></h2>
       <button v-if="auth.role === 'director'" type="button" class="overview-search" :aria-pressed="counteroffers" @click="toggleCounteroffers">
         {{ counteroffers ? 'Show all transactions' : 'Find concessions to counter' }}
       </button>
@@ -146,23 +178,36 @@ function filter() {
     </div>
     <form class="actions overview-filters" @submit.prevent="filter">
       <label>Stage
-        <select v-model="stage" @change="page = 1">
+        <select v-model="stage" @change="page = 1; counteroffers = false">
           <option value="">All stages</option>
           <option v-for="(name, key) in stages" :key="key" :value="key">{{ name }}</option>
         </select>
       </label>
-      <label>Reference <input v-model.trim="searchInput" name="reference" maxlength="40" pattern="[a-zA-Z0-9_-]*" placeholder="e.g. TRX-2026-01"></label>
+      <label>Transaction reference <input v-model.trim="searchInput" name="reference" maxlength="40" pattern="[a-zA-Z0-9_-]*" placeholder="e.g. TRX-2026-01"></label>
       <button class="overview-search">Search</button>
+      <button v-if="stage || search || counteroffers" type="button" class="overview-search" @click="showTransactions()">Clear filters</button>
     </form>
+    <p v-if="counteroffers || stage" class="overview-filter-status">
+      {{ counteroffers ? 'Showing concessions for Director review and counteroffers awaiting a response.' : 'Showing stage: ' + stages[stage as Stage] }}
+    </p>
+    <details v-if="data && auth.isStaff" class="overview-stage-counts">
+      <summary>View sales by stage</summary>
+      <div class="view-controls stage-controls">
+        <button v-for="(name,key) in stages" :key="key" type="button" :aria-pressed="stage === key"
+          @click="showTransactions(stage === key ? '' : key)">
+          {{ name }} <span class="overview-count">{{ data.counts[key] ?? 0 }}</span>
+        </button>
+      </div>
+    </details>
     <p v-if="status === 'pending'" role="status">Loading transactions…</p>
     <p v-else-if="error" role="alert">The workspace could not be loaded. <button type="button" @click="refresh()">Retry</button></p>
     <p v-else-if="!data?.transactions.length">{{ counteroffers && !search && !stage
       ? 'No concessions are ready for a counteroffer. The HOD must forward a negotiation for Director review first.'
       : 'No transactions match this view.' }}</p>
     <div v-else-if="pipeline" class="cards">
-      <article v-for="(name, key) in stages" :key="key" class="panel stack">
-        <h3>{{ name }}</h3>
-        <NuxtLink v-for="sale in data.transactions.filter((row) => row.stage === key)" :key="sale.id" :to="'/transactions/' + sale.id">
+      <article v-for="group in pipelineStages" :key="group.key" class="panel stack">
+        <h3>{{ group.name }}</h3>
+        <NuxtLink v-for="sale in group.sales" :key="sale.id" :to="'/transactions/' + sale.id">
           {{ sale.reference_number }} · {{ sale.property_projects?.name }}
         </NuxtLink>
       </article>
@@ -172,10 +217,11 @@ function filter() {
         <thead><tr><th>Reference</th><th>Project</th><th>Stage</th><th>Price</th><th>Opened</th><th v-if="auth.role === 'director'">Concession</th></tr></thead>
         <tbody>
           <tr v-for="sale in data.transactions" :key="sale.id">
-            <td><NuxtLink :to="'/transactions/' + sale.id">{{ sale.reference_number }}</NuxtLink></td><td>{{ sale.property_projects?.name }}</td>
-            <td><span class="stage-pill">{{ stages[sale.stage] }}</span></td><td>{{ formatNaira(sale.final_price ?? sale.standard_price) }}</td>
-            <td>{{ formatDate(sale.created_at) }}</td>
-            <td v-if="auth.role === 'director'">
+            <td class="record-reference"><NuxtLink :to="'/transactions/' + sale.id">{{ sale.reference_number }}</NuxtLink></td>
+            <td class="record-project">{{ sale.property_projects?.name }}</td>
+            <td><span class="stage-pill">{{ stages[sale.stage] }}</span></td><td class="record-price">{{ formatNaira(sale.final_price ?? sale.standard_price) }}</td>
+            <td class="record-date">{{ formatDate(sale.created_at) }}</td>
+            <td v-if="auth.role === 'director'" class="record-action">
               <NuxtLink v-if="canCounteroffer(sale)" :to="{ path: '/transactions/' + sale.id, query: { action: 'counteroffer' } }" class="button">
                 Counter concession
               </NuxtLink>
@@ -190,11 +236,11 @@ function filter() {
       <button type="button" :disabled="page * 20 >= data.total" @click="page++">Next</button>
     </nav>
   </section>
-  <section class="panel stack">
-    <h2>Notifications</h2>
+  <section class="panel stack" aria-labelledby="workspace-notifications">
+    <h2 id="workspace-notifications">Notifications</h2>
     <p v-if="notificationError" role="alert">{{ notificationError }}</p>
     <p v-if="!data?.notifications.length">No recent notifications.</p>
-    <article v-for="item in data?.notifications" :key="item.id" class="overview-notification">
+    <article v-for="item in data?.notifications" :key="item.id" class="overview-notification" :class="{ 'is-unread': !item.is_read }">
       <strong>{{ item.title }}</strong>
       <p>{{ item.body }}</p>
       <div class="actions">
@@ -207,15 +253,25 @@ function filter() {
 </template>
 
 <style scoped>
+.overview-banner { display:flex; flex-wrap:wrap; align-items:end; justify-content:space-between; gap:1.15rem; padding:clamp(1.25rem,3vw,2.25rem); border-radius:1rem; background:#173d31; color:#fff; }
+.overview-banner p { margin-top:.45rem; color:#deebe3; max-width:46ch; }
+.overview-jump { display:flex; flex-wrap:wrap; gap:.45rem 1rem; }
+.overview-jump a { padding-block:.35rem; color:#fff; text-decoration:underline; text-underline-offset:.2em; font-size:.88rem; }
+.work-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(16rem,100%),1fr)); gap:.75rem; }
+.work-grid .work-item { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:start; gap:.75rem; padding:1rem; text-align:left; color:#193f32; cursor:pointer; }
+.work-grid .work-item:hover { border-color:#79aa95; background:#f7fbf9; text-decoration:none; }
+.work-icon { display:grid; place-items:center; width:2.1rem; height:2.1rem; border-radius:.55rem; background:#e7f2eb; }
+.work-copy { display:grid; gap:.25rem; }
+.work-copy span { color:#456257; font-size:.875rem; line-height:1.4; }
+.work-arrow { margin-top:.2rem; }
 .overview-heading { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:.8rem; }
-.overview-primary { align-items:center; gap:.5rem; }
-.overview-primary > span { width:1.05rem; height:1.05rem; }
-.overview-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(13rem,100%),1fr)); gap:.85rem; }
-.overview-metric { display:grid; align-content:start; gap:.45rem; min-width:0; }
-.overview-metric > span { color:#4c6659; font-size:.85rem; font-weight:600; }
-.overview-metric > strong { color:#173b2e; font-size:clamp(1.3rem,2.1vw,1.8rem); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
-button.overview-metric { cursor:pointer; }
-button.overview-metric:hover, button.overview-metric[aria-pressed="true"] { border-color:#96baa6; background:#edf6ef; }
+.overview-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(10rem,100%),1fr)); gap:.65rem; }
+.overview-metric { display:grid; align-content:start; gap:.2rem; min-width:0; padding:.7rem .85rem; border-radius:.55rem; background:#f2f7f4; }
+.overview-metric dt { color:#456257; font-size:.85rem; font-weight:600; }
+.overview-metric dd { color:#173b2e; font-size:clamp(1.3rem,2.1vw,1.8rem); font-weight:700; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.overview-summary summary, .overview-stage-counts summary { width:fit-content; padding:.2rem 0; color:#20513d; font-weight:650; cursor:pointer; }
+.overview-summary details[open] > dl, .overview-stage-counts[open] .stage-controls { margin-top:.65rem; }
+#workspace-transactions, #workspace-notifications { scroll-margin-top:5rem; }
 .overview-count { display:inline-block; margin-left:.3rem; padding:.18rem .5rem; border-radius:1rem; background:#eaf3ed; color:#2a614b; vertical-align:middle; font-size:.75rem; }
 .view-controls { display:flex; gap:.22rem; padding:.2rem; border:1px solid #deebe3; border-radius:.55rem; background:#f3f7f4; }
 .view-controls button { display:flex; align-items:center; gap:.35rem; padding:.4rem .6rem; border-radius:.4rem; color:#476357; font-size:.84rem; font-weight:600; cursor:pointer; }
@@ -224,9 +280,24 @@ button.overview-metric:hover, button.overview-metric[aria-pressed="true"] { bord
 .stage-controls { flex-wrap:wrap; }
 .stage-controls button > .overview-count { width:auto; height:auto; }
 .overview-filters { align-items:end; gap:.75rem; }
+.overview-filter-status { color:#435c50; font-size:.9rem; }
 .overview-search { min-height:2.65rem; padding:.45rem .85rem; border:1px solid #b9ccc1; border-radius:.45rem; color:#20513d; font-weight:650; cursor:pointer; }
 .overview-search:hover { background:#eaf3ed; }
 .stage-pill { display:inline-block; padding:.2rem .5rem; border-radius:.45rem; background:#ebf4ef; color:#295644; font-size:.77rem; font-weight:650; white-space:nowrap; }
+.record-reference a { font-weight:700; text-decoration:underline; text-underline-offset:.18em; }
+.record-price { font-variant-numeric:tabular-nums; }
 .overview-notification { padding-block:.65rem; border-top:1px solid #e6eee9; }
+.overview-notification.is-unread { padding-inline:.75rem; border-radius:.4rem; background:#f1f7f3; }
 .notice-prospect { border-left:.25rem solid #27815d; }
+@media (max-width: 640px) {
+  .overview-filters label { flex:1 1 100%; }
+  .table-wrap thead { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; }
+  .table-wrap table, .table-wrap tbody, .table-wrap td { display:block; }
+  .table-wrap tr { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.3rem .65rem; padding:.8rem; margin-bottom:.55rem; border:1px solid #dce7e0; border-radius:.55rem; }
+  .table-wrap td { border:0; padding:0; }
+  .record-reference, .record-date { font-size:.85rem; }
+  .record-project { grid-row:1; grid-column:1 / -1; font-weight:700; }
+  .record-action { grid-column:1 / -1; }
+  .record-action:empty { display:none; }
+}
 </style>

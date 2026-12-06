@@ -5,7 +5,7 @@ import { positiveNaira } from './naira-schema'
 export const prospectSchema = z.object({
   fullName: z.string().min(2).max(150),
   phone: z.string().min(7).max(20),
-  email: z.string().email().optional().nullable(),
+  email: z.string().trim().toLowerCase().email(),
   address: z.string().max(300).optional().nullable(),
   occupation: z.string().max(120).optional().nullable(),
   projectId: projectIdSchema,

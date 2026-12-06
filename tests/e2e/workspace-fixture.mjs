@@ -16,6 +16,18 @@ const users = {
   '00000000-0000-4000-8000-000000000105': {
     first_name:'Tola',last_name:'Supervisor',system_role:'hod',
   },
+  '00000000-0000-4000-8000-000000000106': {
+    first_name:'Sade',last_name:'Finance',system_role:'finance_officer',
+  },
+  '00000000-0000-4000-8000-000000000107': {
+    first_name:'Jide',last_name:'Legal',system_role:'legal_officer',
+  },
+  '00000000-0000-4000-8000-000000000108': {
+    first_name:'Dayo',last_name:'Operations',system_role:'coo',
+  },
+  '00000000-0000-4000-8000-000000000109': {
+    first_name:'Funmi',last_name:'Administrator',system_role:'super_admin',
+  },
 }
 const timestamp = '2026-12-06T12:00:00Z'
 const sales = [
@@ -25,7 +37,7 @@ const sales = [
     standard_price:120000000,payment_status:'pending',created_at:timestamp,property_projects:{ name:'Step 1',location:'Ibadan' } },
 ]
 
-createServer((request,response) => {
+createServer(async (request,response) => {
   const url = new URL(request.url,'http://127.0.0.1')
   response.setHeader('access-control-allow-origin','*')
   response.setHeader('access-control-allow-headers',request.headers['access-control-request-headers'] ?? 'authorization,apikey,content-type')
@@ -34,6 +46,13 @@ createServer((request,response) => {
   response.setHeader('content-type','application/json')
   if (request.method === 'OPTIONS') return response.writeHead(204).end()
   if (url.pathname === '/health') return response.end('{}')
+  if (url.pathname === '/auth/v1/otp') {
+    const body = JSON.parse(Buffer.concat(await Array.fromAsync(request)).toString())
+    const redirect = new URL(url.searchParams.get('redirect_to') ?? 'http://127.0.0.1')
+    const valid = body.email === 'prospect@example.com'
+      && redirect.pathname === '/auth/confirm' && redirect.searchParams.get('portal') === 'setup'
+    return response.writeHead(valid ? 200 : 400).end('{}')
+  }
   if (url.pathname === '/rest/v1/property_projects' && request.method === 'GET') return response.end('[]')
   if (url.pathname === '/rest/v1/audit_logs' && request.headers.apikey === 'local-testing-service-key') {
     return response.writeHead(201).end()
@@ -44,6 +63,13 @@ createServer((request,response) => {
   } catch {}
   const profile = users[id]
   if (!profile) return response.writeHead(401).end('{}')
+  if (url.pathname === '/rest/v1/rpc/erp_register_portal_prospect' && profile.system_role === 'ia') {
+    const { payload } = JSON.parse(Buffer.concat(await Array.fromAsync(request)).toString())
+    return response.end(JSON.stringify({
+      transaction:{ id:sales[0].id },
+      portal:{ email:payload.email, fullName:payload.fullName, phone:payload.phone, status:'invite' },
+    }))
+  }
   if (url.pathname === '/rest/v1/rpc/erp_has_permission') return response.end(JSON.stringify(profile.system_role === 'admin_officer'))
   if (url.pathname === '/rest/v1/property_projects' && request.method === 'PATCH' && profile.system_role === 'admin_officer') {
     return response.end(JSON.stringify({ id:url.searchParams.get('id')?.replace(/^eq\./,'') }))

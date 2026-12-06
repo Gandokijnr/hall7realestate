@@ -52,6 +52,10 @@ Directors can approve and publish an upcoming project from **Project approvals**
 
 Staff can use **Internal memos** to contact a specific colleague. Use the role filter when choosing a recipient. Replies stay with the original subject and notify the other participant in the ERP. Each conversation is visible to its two staff participants. Apply the internal memos migration before using the tab.
 
+### Client portal setup emails
+
+Apply the prospect portal access migration and allow `/auth/confirm?portal=setup` on each approved Hall 7 origin in Supabase Auth Redirect URLs. Keep email signups enabled and configure Auth email delivery for client addresses. The IA enters the client’s email when registering a prospect. Supabase sends a one-time link for the client to set their password. If sending fails, the assigned IA can retry from the saved transaction.
+
 ## Verify
 
 - `npm run typecheck` for strict TypeScript checking.
