@@ -1,0 +1,72 @@
+import { createServer } from 'node:http'
+
+const users = {
+  '00000000-0000-4000-8000-000000000101': {
+    first_name:'Ada',last_name:'Adesina',system_role:'ia',
+  },
+  '00000000-0000-4000-8000-000000000102': {
+    first_name:'Tobi',last_name:'Lawal',system_role:'customer',
+  },
+  '00000000-0000-4000-8000-000000000103': {
+    first_name:'Bola',last_name:'Adeyemi',system_role:'admin_officer',
+  },
+  '00000000-0000-4000-8000-000000000104': {
+    first_name:'Sam',last_name:'Director',system_role:'director',
+  },
+  '00000000-0000-4000-8000-000000000105': {
+    first_name:'Tola',last_name:'Supervisor',system_role:'hod',
+  },
+}
+const timestamp = '2026-12-06T12:00:00Z'
+const sales = [
+  { id:'00000000-0000-4000-8000-000000000111',reference_number:'TRX-2026-01',stage:'offer_letter',final_price:85000000,
+    standard_price:100000000,payment_status:'pending',created_at:timestamp,property_projects:{ name:'Oak Court',location:'Ibadan' } },
+  { id:'00000000-0000-4000-8000-000000000112',reference_number:'TRX-2026-02',stage:'concession',final_price:null,
+    standard_price:120000000,payment_status:'pending',created_at:timestamp,property_projects:{ name:'Step 1',location:'Ibadan' } },
+]
+
+createServer((request,response) => {
+  const url = new URL(request.url,'http://127.0.0.1')
+  response.setHeader('access-control-allow-origin','*')
+  response.setHeader('access-control-allow-headers',request.headers['access-control-request-headers'] ?? 'authorization,apikey,content-type')
+  response.setHeader('access-control-allow-methods','GET,POST,OPTIONS')
+  response.setHeader('access-control-expose-headers','content-range')
+  response.setHeader('content-type','application/json')
+  if (request.method === 'OPTIONS') return response.writeHead(204).end()
+  if (url.pathname === '/health') return response.end('{}')
+  if (url.pathname === '/rest/v1/property_projects' && request.method === 'GET') return response.end('[]')
+  if (url.pathname === '/rest/v1/audit_logs' && request.headers.apikey === 'local-testing-service-key') {
+    return response.writeHead(201).end()
+  }
+  let id
+  try {
+    id = JSON.parse(Buffer.from(request.headers.authorization.split('.')[1],'base64url').toString()).sub
+  } catch {}
+  const profile = users[id]
+  if (!profile) return response.writeHead(401).end('{}')
+  if (url.pathname === '/rest/v1/rpc/erp_has_permission') return response.end(JSON.stringify(profile.system_role === 'admin_officer'))
+  if (url.pathname === '/rest/v1/property_projects' && request.method === 'PATCH' && profile.system_role === 'admin_officer') {
+    return response.end(JSON.stringify({ id:url.searchParams.get('id')?.replace(/^eq\./,'') }))
+  }
+  const email = profile.first_name.toLowerCase() + '@example.test'
+  if (url.pathname === '/auth/v1/user') {
+    return response.end(JSON.stringify({ id,email,aud:'authenticated',role:'authenticated',email_confirmed_at:timestamp }))
+  }
+  if (url.pathname === '/rest/v1/profiles') {
+    return response.end(JSON.stringify([{ id,email,status:'active',phone:null,...profile }]))
+  }
+  if (url.pathname === '/rest/v1/property_transactions') {
+    response.setHeader('content-range','0-1/2')
+    return response.end(JSON.stringify(sales))
+  }
+  if (url.pathname === '/rest/v1/rpc/erp_operational_metrics') {
+    return response.end(JSON.stringify({ new_prospects:2,active_sales:4,pending_concessions:1,issued_offers:1 }))
+  }
+  if (url.pathname === '/rest/v1/rpc/erp_workspace_counts') return response.end('{"offer_letter":1,"concession":1}')
+  if (url.pathname === '/rest/v1/rpc/erp_workspace_notifications' && profile.system_role === 'admin_officer') {
+    return response.end(JSON.stringify([{ id:'fixture-prospect-alert',title:'New prospect registered',
+      body:sales[0].reference_number,link:'/transactions/' + sales[0].id,is_read:false,created_at:timestamp }]))
+  }
+  if (url.pathname === '/rest/v1/rpc/erp_link_customer') return response.end('null')
+  return response.end('[]')
+}).listen(Number(process.env.ERP_E2E_FIXTURE_PORT ?? '43138'),'127.0.0.1')

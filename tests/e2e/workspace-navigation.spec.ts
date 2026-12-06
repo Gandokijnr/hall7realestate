@@ -1,0 +1,238 @@
+import { expect, test, type Page } from '@playwright/test'
+
+async function signInFixture(page: Page, baseURL: string, role: 'ia' | 'customer' | 'admin' | 'director' | 'hod') {
+  const id = '00000000-0000-4000-8000-00000000010' + { ia:'1',customer:'2',admin:'3',director:'4',hod:'5' }[role]
+  const expires = Math.floor(Date.now() / 1000) + 3600
+  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
+  const token = [encode({ alg:'HS256',typ:'JWT' }),encode({ sub:id,exp:expires,role:'authenticated' }),encode('local-fixture')].join('.')
+  await page.context().addCookies([{
+    name:'sb-127-auth-token',url:baseURL,value:'base64-' + encode({
+      access_token:token,refresh_token:'local-fixture-refresh',token_type:'bearer',expires_at:expires,
+      user:{ id,aud:'authenticated',role:'authenticated',email_confirmed_at:'2026-12-06T12:00:00Z' },
+    }),
+  }])
+  return token
+}
+
+test('staff can collapse the sidebar and switch transaction views', async ({ page,baseURL },info) => {
+  await signInFixture(page,baseURL!,'ia')
+  await page.goto('/dashboard/marketing-sales')
+  const sidebar = page.getByRole('navigation',{ name:'Workspace navigation' })
+  await expect(page.getByRole('link',{ name:'Hall 7 home' })).toBeVisible()
+  await expect(sidebar.getByRole('link',{ name:'Overview' })).toHaveAttribute('aria-current','page')
+  await expect(sidebar.getByRole('link',{ name:'Internal memos' })).toBeVisible()
+  await expect(page.getByRole('link',{ name:'TRX-2026-01' })).toBeVisible()
+  await expect(sidebar.getByRole('link',{ name:'Overview' }).locator('span[aria-hidden="true"]')).toBeVisible()
+  await page.screenshot({ path:info.outputPath('desktop-workspace.png') })
+  await page.getByRole('button',{ name:'Collapse sidebar' }).click()
+  await expect(page.getByRole('button',{ name:'Expand sidebar' })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('button',{ name:'Expand sidebar' })).toBeVisible()
+  await page.getByRole('button',{ name:'Pipeline',exact:true }).click()
+  await expect(page.getByRole('button',{ name:'Pipeline',exact:true })).toHaveAttribute('aria-pressed','true')
+  await expect(page.getByRole('heading',{ name:'Offer letter' })).toBeVisible()
+})
+
+test('mobile navigation opens, dismisses and selects a destination', async ({ page,baseURL },info) => {
+  await page.setViewportSize({ width:390,height:844 })
+  await signInFixture(page,baseURL!,'ia')
+  await page.goto('/profile')
+  const toggle = page.getByRole('button',{ name:'Open navigation' })
+  await toggle.click()
+  const drawer = page.getByRole('dialog',{ name:'Workspace menu' })
+  await expect(drawer.getByRole('button',{ name:'Close navigation' })).toBeFocused()
+  await page.screenshot({ path:info.outputPath('mobile-navigation.png') })
+  await page.keyboard.press('Escape')
+  await expect(drawer).not.toBeVisible()
+  await expect(toggle).toBeFocused()
+  await toggle.click()
+  await drawer.getByRole('link',{ name:'Internal memos' }).click()
+  await expect(page).toHaveURL(/\/dashboard\/memos$/)
+  await expect(drawer).not.toBeVisible()
+})
+
+test('the customer sidebar shows property services', async ({ page,baseURL }) => {
+  await signInFixture(page,baseURL!,'customer')
+  await page.goto('/portal')
+  const sidebar = page.getByRole('navigation',{ name:'Workspace navigation' })
+  await expect(sidebar.getByRole('link',{ name:'My properties' })).toHaveAttribute('aria-current','page')
+  await expect(sidebar.getByRole('link',{ name:'Book an inspection' })).toBeVisible()
+  await expect(sidebar.getByRole('link',{ name:'Internal memos' })).toHaveCount(0)
+})
+
+test('a workspace tab opens while its data request is still pending', async ({ page,baseURL }) => {
+  await signInFixture(page,baseURL!,'ia')
+  await page.goto('/profile')
+  await expect(page.getByRole('heading',{ name:'My profile' })).toBeVisible()
+  await page.getByRole('button',{ name:'Collapse sidebar' }).click()
+  await expect(page.getByRole('button',{ name:'Expand sidebar' })).toBeVisible()
+
+  const authCalls: string[] = []
+  await page.route(url => ['/auth/v1/user','/rest/v1/profiles'].includes(url.pathname),async route => {
+    authCalls.push(route.request().method() + ' ' + new URL(route.request().url()).pathname)
+    await route.continue()
+  })
+  let releaseMemos!: () => void
+  const memoResponse = new Promise<void>(resolve => { releaseMemos = resolve })
+  await page.route(url => url.pathname === '/api/memos',async route => {
+    await memoResponse
+    await route.fulfill({ json:{ threads:[],hasNext:false } })
+  })
+  const pendingRequest = page.waitForRequest(request => new URL(request.url()).pathname === '/api/memos')
+  await page.getByRole('link',{ name:'Internal memos' }).click()
+  try {
+    await pendingRequest
+    await expect(page.getByRole('heading',{ name:'Internal memos' })).toBeVisible()
+    await expect(page.getByText('Loading memos…')).toBeVisible()
+    expect(authCalls).toEqual([])
+  } finally {
+    releaseMemos()
+  }
+  await expect(page.getByText('No memos yet.')).toBeVisible()
+})
+
+test('project prices group while typing and submit as an exact decimal', async ({ page,baseURL }) => {
+  await signInFixture(page,baseURL!,'admin')
+  await page.route(url => url.pathname === '/api/projects/manage',async route => {
+    if (route.request().method() === 'POST') {
+      return route.fulfill({ json:{ ok:true } })
+    }
+    return route.fulfill({ json:{ projects:[],total:0 } })
+  })
+  await page.goto('/dashboard/projects')
+  const price = page.getByLabel('Standard price (₦)')
+  await price.pressSequentially('100000')
+  await expect(price).toHaveValue('100,000')
+  await page.getByLabel('Project name').fill('Test property')
+  await expect(price).toHaveValue('100,000.00')
+  await page.getByLabel('Location').fill('Abuja')
+  await page.getByLabel('Category').fill('Residential')
+  await price.fill('₦ 1,234,567.5')
+  const submitted = page.waitForRequest(request => request.method() === 'POST'
+    && new URL(request.url()).pathname === '/api/projects/manage')
+  await page.getByRole('button',{ name:'Save project' }).click()
+  expect((await submitted).postDataJSON()).toMatchObject({ standard_price:'1234567.50' })
+  await expect(page.getByText('Project saved.')).toBeVisible()
+})
+
+test('the project API accepts imported IDs and shows which field failed validation', async ({ page,baseURL }) => {
+  const token = await signInFixture(page,baseURL!,'admin')
+  const headers = { Authorization:'Bearer ' + token,Accept:'application/json' }
+  const data = {
+    id:'1c072e99-98c9-d3d9-bb20-0a6d81ddf5d7',name:'The Cape',location:'Apo Saraji',category:'Residential',
+    description:'Updated project description.',standard_price:'0.00',status:'upcoming',property_types:[],
+  }
+  const saved = await page.request.post('/api/projects/manage',{ headers,data })
+  expect(saved.status()).toBe(200)
+  expect(await saved.json()).toEqual({ ok:true,id:data.id })
+  const invalid = await page.request.post('/api/projects/manage',{ headers,data:{ ...data,status:'active' } })
+  expect(invalid.status()).toBe(400)
+  expect(await invalid.json()).toMatchObject({ data:{ detail:'Standard price: An active project needs a price greater than zero.' } })
+})
+
+test('an IA saves a lead with property type, proposed price and source', async ({ page,baseURL }) => {
+  await signInFixture(page,baseURL!,'ia')
+  await page.goto('/profile')
+  await page.route(url => url.pathname === '/api/projects',route => route.fulfill({ json:{ projects:[{
+    id:'1c072e99-98c9-d3d9-bb20-0a6d81ddf5d7',name:'The Cape',location:'Apo Saraji',
+    standard_price:80000,property_types:['Land','House'],
+  }] } }))
+  await page.route(url => url.pathname === '/api/prospects',route => route.fulfill({ json:{
+    transaction:{ id:'00000000-0000-4000-8000-000000000111' },
+  } }))
+  await page.getByRole('link',{ name:'Register a lead' }).click()
+  await page.getByLabel('Full name').fill('Prospect Example')
+  await page.getByLabel('Phone',{ exact:true }).fill('08000000000')
+  await page.getByRole('combobox',{ name:'Project',exact:true }).selectOption({ label:'The Cape' })
+  await page.getByRole('combobox',{ name:'Property type' }).selectOption({ label:'Land' })
+  await expect(page.getByLabel('Quantity')).toHaveCount(0)
+  await expect(page.getByLabel('Alternative phone')).toHaveCount(0)
+  await expect(page.getByText('Company price · ₦80,000.00')).toBeVisible()
+  await page.getByLabel("Client's proposed price (₦)").fill('70,000.00')
+  await page.getByRole('combobox',{ name:'Lead source' }).selectOption('WhatsApp')
+  const submitted = page.waitForRequest(request => request.method() === 'POST'
+    && new URL(request.url()).pathname === '/api/prospects')
+  await page.getByRole('button',{ name:'Save lead' }).click()
+  const lead = (await submitted).postDataJSON()
+  expect(lead).toMatchObject({
+    propertyType:'Land',proposedAmount:'70000.00',leadSource:'WhatsApp',
+  })
+  expect(lead).not.toHaveProperty('quantity')
+  expect(lead).not.toHaveProperty('altPhone')
+})
+
+test('Administration sees a new prospect alert at the top of its workspace', async ({ page,baseURL }) => {
+  await signInFixture(page,baseURL!,'admin')
+  await page.goto('/dashboard/administration')
+  const registrations = page.getByRole('region',{ name:'New prospect registrations' })
+  await expect(registrations.getByText('TRX-2026-01')).toBeVisible()
+  await expect(registrations.getByRole('link',{ name:'Open prospect' })).toHaveAttribute('href',/\/transactions\//)
+})
+
+test('the Director can issue a counteroffer and the client sees the response controls', async ({ page,baseURL }) => {
+  const id = '00000000-0000-4000-8000-000000000111'
+  let status = 'pending_director_approval'
+  let message = ''
+  let amount = 0
+  await page.route(url => url.pathname === '/api/concessions/' + id + '/action',async route => {
+    const body = route.request().postDataJSON()
+    status = 'counteroffer_proposed'
+    message = body.comment
+    amount = Number(body.amount)
+    await route.fulfill({ json:{ ok:true } })
+  })
+  await page.route(url => url.pathname === '/api/transactions/' + id,route => route.fulfill({ json:{
+    sale:{ id,reference_number:'TRX-2026-01',stage:'concession',standard_price:100000,final_price:null,
+      property_projects:{ name:'Oak Court',location:'Abuja' } },
+    concession:{ status,approved_amount:null,proposed_amount:70000,
+      ...(status === 'counteroffer_proposed' ? { counteroffer_amount:amount,counteroffer_message:message,
+        counteroffer_token:'00000000-0000-4000-8000-000000000112' } : {}) },
+    clientFile:null,payments:[],documents:[],history:[],activity:[],verified:0,balance:null,
+  } }))
+  await signInFixture(page,baseURL!,'director')
+  status = 'submitted_to_hod'
+  await page.goto('/transactions/' + id)
+  await expect(page.getByText('The HOD must forward this concession before you can send a counteroffer.')).toBeVisible()
+  await expect(page.getByRole('button',{ name:'Counter concession',exact:true })).toHaveCount(0)
+  status = 'pending_director_approval'
+  await page.route(url => url.pathname === '/api/workspace',route => {
+    const filtered = new URL(route.request().url()).searchParams.get('counteroffers') === 'true'
+    return route.fulfill({ json:{
+      transactions:filtered ? [{ id,reference_number:'TRX-2026-01',stage:'concession',
+        standard_price:100000,created_at:'2026-12-06',concession_status:status,
+        property_projects:{ name:'Oak Court' } }] : [],
+      total:filtered ? 1 : 0, counts:{}, notifications:[],
+    } })
+  })
+  await page.goto('/dashboard/management')
+  await page.getByRole('button',{ name:'Find concessions to counter' }).click()
+  await page.getByRole('link',{ name:'Counter concession',exact:true }).click()
+  const counter = page.getByRole('button',{ name:'Counter concession',exact:true })
+  const form = page.getByRole('form',{ name:'Counter concession' })
+  await expect(form.getByLabel('Counteroffer amount (₦)')).toBeFocused()
+  await form.getByRole('button',{ name:'Cancel' }).click()
+  await expect(counter).toBeFocused()
+  await counter.click()
+  await form.getByLabel('Counteroffer amount (₦)').fill('85,000.00')
+  await form.getByLabel('Message to the client').fill('Hall 7 can offer ₦85,000.')
+  const sent = page.waitForRequest(request => request.method() === 'POST'
+    && new URL(request.url()).pathname === '/api/concessions/' + id + '/action')
+  page.once('dialog',dialog => dialog.accept())
+  await form.getByRole('button',{ name:'Send counteroffer to client' }).click()
+  expect((await sent).postDataJSON()).toMatchObject({ action:'director_counteroffer',amount:'85000.00' })
+  await expect(page.getByText('Hall 7 can offer ₦85,000.')).toBeVisible()
+
+  for (const role of ['hod','ia'] as const) {
+    await signInFixture(page,baseURL!,role)
+    await page.goto('/transactions/' + id)
+    await expect(page.getByText('Hall 7 can offer ₦85,000.')).toBeVisible()
+    await expect(counter).toHaveCount(0)
+    await expect(page.getByRole('option',{ name:'Give final price approval' })).toHaveCount(0)
+  }
+  await signInFixture(page,baseURL!,'customer')
+  await page.goto('/transactions/' + id)
+  await expect(page.getByText('Hall 7 can offer ₦85,000.')).toBeVisible()
+  const response = page.getByRole('combobox',{ name:'Action' })
+  await response.selectOption({ label:'Accept counteroffer' })
+  await response.selectOption({ label:'Decline counteroffer' })
+})

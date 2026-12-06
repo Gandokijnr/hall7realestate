@@ -1,0 +1,49 @@
+import { z } from 'zod'
+
+export default defineEventHandler(async (event) => {
+  const { sale, ctx } = await requireSale(event)
+  const input = z.object({
+    kind: z.enum(['investment','payment','application','passport','signed_offer']),
+    recordId: z.uuid(),
+  }).safeParse(getQuery(event))
+  if (!input.success) throw createError({ statusCode: 400, statusMessage: 'Invalid document request' })
+  const { kind, recordId } = input.data
+  const admin = adminClient(event)
+  let path: string | null | undefined
+  let bucket: string
+  if (kind === 'investment') {
+    let files = admin.from('investment_documents').select('file_path').eq('id', recordId).eq('transaction_id', sale.id)
+    if (ctx.role !== 'legal_officer') files = files.eq('status','issued')
+    const { data } = await files.maybeSingle()
+    path = data?.file_path
+    bucket = 'investment-documents'
+  } else if (kind === 'signed_offer') {
+    if (!['customer','ia','admin_officer','finance_officer','legal_officer'].includes(ctx.role)) {
+      throw createError({ statusCode:403,statusMessage:'Document access denied' })
+    }
+    const { data } = await admin.from('offer_letters').select('signed_offer_path').eq('id',recordId)
+      .eq('transaction_id',sale.id).eq('status','customer_accepted').maybeSingle()
+    path = data?.signed_offer_path
+    bucket = 'signed-offer-letters'
+  } else if (kind === 'payment') {
+    if (!['customer','finance_officer','ia','admin_officer','legal_officer'].includes(ctx.role)) {
+      throw createError({ statusCode: 403, statusMessage: 'Document access denied' })
+    }
+    const { data } = await admin.from('payments').select('evidence_path').eq('id', recordId)
+      .eq('transaction_id', sale.id).maybeSingle()
+    path = data?.evidence_path
+    bucket = 'payment-evidence'
+  } else {
+    if (!['customer','ia','admin_officer','legal_officer'].includes(ctx.role)) {
+      throw createError({ statusCode: 403, statusMessage: 'Document access denied' })
+    }
+    const { data } = await admin.from('application_forms').select('supporting_path,passport_path').eq('id', recordId)
+      .eq('transaction_id', sale.id).maybeSingle()
+    path = kind === 'passport' ? data?.passport_path : data?.supporting_path
+    bucket = 'application-documents'
+  }
+  if (!path) throw createError({ statusCode: 404, statusMessage: 'Document not found' })
+  const { data, error } = await admin.storage.from(bucket).createSignedUrl(path, 60, { download: true })
+  if (error) throw createError({ statusCode: 502, statusMessage: 'Document storage is unavailable' })
+  return { url: data.signedUrl }
+})

@@ -1,0 +1,445 @@
+import { readFile, readdir } from 'node:fs/promises'
+import { PGlite } from '@electric-sql/pglite'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+
+const db = new PGlite()
+const ids = Object.fromEntries(['customer','other','ia','another','hod','director','super_admin','finance_officer','admin_officer','legal_officer','coo']
+  .map((name, index) => [name, '00000000-abcd-4000-8000-' + String(index + 1).padStart(12, '0')]))
+let sale: string
+let project: string
+let offer: string
+let payment: string
+const execute = async (role: string, sql: string, params: unknown[] = []) => {
+  await db.exec('SET ROLE authenticated')
+  try {
+    await db.query("SELECT set_config('request.jwt.claim.sub',$1,false)", [ids[role]])
+    return await db.query(sql, params)
+  } finally {
+    await db.exec('RESET ROLE')
+  }
+}
+const concession = (role: string, action: string, payload = {}) =>
+  execute(role,'SELECT erp_concession($1,$2,$3)',[sale,action,payload])
+const action = (role: string, command: string, payload = {}) =>
+  execute(role,'SELECT erp_sales_action($1,$2,$3)',[sale,command,payload])
+
+beforeAll(async () => {
+  await db.exec(await readFile(new URL('./platform-fixture.sql',import.meta.url),'utf8'))
+  const base = new URL('../supabase/migrations/', import.meta.url)
+  for (const file of (await readdir(base)).sort()) {
+    if (file.endsWith('.sql')) {
+      try {
+        const sql = await readFile(new URL(file, base), 'utf8')
+        if (file === '20261206001700_remove_prospect_quantity_and_alternative_phone.sql') {
+          const truncated = sql.slice(0,sql.indexOf('  bucket :='))
+          await expect(db.exec(truncated)).rejects.toThrow(/unterminated dollar-quoted string/i)
+          const { rows } = await db.query(`
+            SELECT column_name FROM information_schema.columns WHERE table_schema='public'
+              AND ((table_name='prospects' AND column_name='quantity')
+                OR (table_name='customers' AND column_name='alt_phone'))
+          `)
+          expect(rows).toHaveLength(2)
+        }
+        await db.exec(sql)
+        if (['20261206001300_client_onboarding.sql','20261206001700_remove_prospect_quantity_and_alternative_phone.sql'].includes(file)) {
+          await db.exec(sql)
+        }
+      } catch (error) {
+        throw new Error('Migration ' + file + ': ' + (error instanceof Error ? error.message : error), { cause: error })
+      }
+    }
+  }
+  for (const [name,id] of Object.entries(ids)) {
+    await db.query('INSERT INTO auth.users VALUES($1,$2,$3,now())',[id,name+'@test.invalid',{ first_name: name, system_role: 'director' }])
+    const role = name === 'another' ? 'ia' : name === 'other' ? 'customer' : name
+    if (role === 'customer') continue
+    await db.query('UPDATE profiles SET system_role=$2 WHERE id=$1',[id,role])
+    await db.query('DELETE FROM user_roles WHERE user_id=$1',[id])
+    await db.query('INSERT INTO user_roles(user_id,role_id) SELECT $1,id FROM roles WHERE key=$2',[id,role])
+  }
+  await execute('super_admin','SELECT erp_set_supervisor($1,$2)',[ids.ia,ids.hod])
+  const inserted = await db.query<{ id: string }>("INSERT INTO property_projects(name,location,category,standard_price) VALUES('Test development','Ibadan','Land',100) RETURNING id")
+  project = inserted.rows[0]!.id
+  const registered = await execute('ia','SELECT erp_register_prospect($1) AS result',[{
+    projectId: project, fullName:'Customer Example', email:'customer@test.invalid', phone:'08011112222', interestedUnit:'Plot 20',areaSqm:500,
+    propertyType:'Land',leadSource:'Referral',proposedAmount:'80.00',
+  }])
+  sale = (registered.rows[0] as { result: { transaction: { id: string } } }).result.transaction.id
+}, 35000)
+
+afterAll(async () => { await db.close() })
+
+test('enforces ownership and rejects direct stage writes', async () => {
+  expect((await execute('other','SELECT id FROM property_transactions WHERE id=$1',[sale])).rows).toHaveLength(0)
+  expect((await execute('another','SELECT id FROM prospects')).rows).toHaveLength(0)
+  expect((await execute('customer','SELECT id FROM property_transactions WHERE id=$1',[sale])).rows).toHaveLength(1)
+  await expect(execute('customer',"UPDATE profiles SET system_role='director' WHERE id=auth.uid()")).rejects.toThrow()
+  await expect(execute('super_admin','SELECT erp_assign_role($1,$2)',[ids.super_admin,'director'])).rejects.toThrow()
+  await expect(execute('ia',"UPDATE property_transactions SET stage='completed' WHERE id=$1",[sale])).rejects.toThrow()
+  await expect(execute('customer','SELECT proposed_amount FROM property_transactions WHERE id=$1',[sale])).rejects.toThrow()
+  await expect(action('legal_officer','investment_issue')).rejects.toThrow()
+})
+
+test('only the IA registers a lead and its supervising HOD, Administration and Director can see it', async () => {
+  await expect(execute('admin_officer','SELECT erp_register_prospect($1)',[{}])).rejects.toThrow()
+  for (const viewer of ['ia','hod','admin_officer','director']) {
+    expect((await execute(viewer,'SELECT id FROM property_transactions WHERE id=$1',[sale])).rows).toHaveLength(1)
+  }
+  const { rows } = await db.query('SELECT user_id FROM notifications WHERE entity_id=$1 AND title=$2',[sale,'New prospect registered'])
+  expect(rows).toEqual(expect.arrayContaining(['hod','admin_officer','director'].map(role => ({ user_id:ids[role] }))))
+  expect(rows).not.toContainEqual({ user_id:ids.another })
+})
+
+test('keeps a prospect and sale with the registering IA', async () => {
+  const result = await db.query<{ prospect_id:string; advisor_id:string }>(
+    'SELECT prospect_id,advisor_id FROM property_transactions WHERE id=$1',[sale],
+  )
+  const saved = result.rows[0]!
+  expect(saved.advisor_id).toBe(ids.ia)
+  await expect(db.query('UPDATE prospects SET advisor_id=$2 WHERE id=$1',[saved.prospect_id,ids.another]))
+    .rejects.toThrow('The registering advisor cannot be changed')
+  await expect(db.query('UPDATE property_transactions SET advisor_id=$2 WHERE id=$1',[sale,ids.another]))
+    .rejects.toThrow('The registering advisor cannot be changed')
+  await expect(execute('another','SELECT erp_concession($1,$2,$3)',[sale,'submit',{ amount:80,reason:'Customer request' }]))
+    .rejects.toThrow('Concession access denied')
+  const registered = await execute('another','SELECT erp_register_prospect($1) AS result',[{
+    projectId:project,fullName:'Independent Example',email:'independent@test.invalid',phone:'08011112345',
+    interestedUnit:'Plot 57',advisorId:ids.ia,propertyType:'Land',leadSource:'Call',
+    quantity:12,altPhone:'08011119999',
+  }])
+  const otherSale = (registered.rows[0] as { result:{ transaction:{ id:string }; prospect:{ id:string } } }).result
+  expect((await execute('another','SELECT advisor_id,standard_price FROM property_transactions WHERE id=$1',[otherSale.transaction.id])).rows)
+    .toEqual([{ advisor_id:ids.another,standard_price:'100.00' }])
+  expect((await execute('ia','SELECT id FROM property_transactions WHERE id=$1',[otherSale.transaction.id])).rows).toHaveLength(0)
+  await expect(db.query('UPDATE property_transactions SET prospect_id=$2 WHERE id=$1',[sale,otherSale.prospect.id]))
+    .rejects.toThrow()
+})
+
+test('quantity and alternative phone columns are no longer in the lead registry', async () => {
+  const { rows } = await db.query(`
+    SELECT column_name FROM information_schema.columns WHERE table_schema='public'
+      AND ((table_name='prospects' AND column_name='quantity')
+        OR (table_name='customers' AND column_name='alt_phone'))
+  `)
+  expect(rows).toHaveLength(0)
+})
+
+test('Director can approve and publish an upcoming project', async () => {
+  const result = await db.query<{ id:string }>(`
+    INSERT INTO property_projects(name,location,category,standard_price,status)
+    VALUES ('Upcoming development','Ibadan','Land',100,'upcoming') RETURNING id
+  `)
+  const id = result.rows[0]!.id
+  await expect(execute('ia','SELECT erp_approve_project($1)',[id])).rejects.toThrow()
+  await execute('director','SELECT erp_approve_project($1)',[id])
+  expect((await db.query('SELECT status FROM property_projects WHERE id=$1',[id])).rows).toEqual([{ status:'active' }])
+})
+
+test('restricts profile roles to seeded choices and synchronizes role changes', async () => {
+  await db.query("SELECT set_config('request.jwt.claim.sub','',false)")
+  await expect(db.query('UPDATE profiles SET system_role=$2 WHERE id=$1',[ids.other,'unknown_role'])).rejects.toThrow()
+  await db.query('UPDATE profiles SET system_role=$2 WHERE id=$1',[ids.other,'coo'])
+  const membership = () => db.query('SELECT r.key FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=$1',[ids.other])
+  expect((await membership()).rows).toEqual([{ key:'coo' }])
+  await execute('super_admin','SELECT erp_assign_role($1,$2)',[ids.other,'customer'])
+  expect((await membership()).rows).toEqual([{ key:'customer' }])
+  const { rows } = await db.query("SELECT user_role FROM audit_logs WHERE entity_id=$1 AND action='assign_role'",[ids.other])
+  expect(rows).toEqual(expect.arrayContaining([{ user_role:'database_operator' },{ user_role:'super_admin' }]))
+})
+
+test('assigned inspections are independent of sale stage and customer-visible', async () => {
+  const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0,10)
+  const result = await db.query<{ id:string }>(
+    'SELECT erp_public_interest($1,$2,$3,$4,$5,$6,$7,$8) AS id',
+    ['inspection',project,'Customer Example','08011112222','Inspection request',tomorrow,'13:30',ids.customer],
+  )
+  const id = result.rows[0]!.id
+  await execute('ia','SELECT erp_manage_intake($1,$2,$3,$4)',[id,'inspection','confirmed',null])
+  expect((await execute('coo','SELECT status FROM inspection_bookings WHERE id=$1',[id])).rows).toEqual([{ status:'confirmed' }])
+  expect((await execute('admin_officer',"SELECT entity_id FROM notifications WHERE title='Inspection updated' AND entity_id=$1",[id])).rows)
+    .toEqual([{ entity_id:id }])
+  expect((await execute('customer','SELECT status FROM inspection_bookings WHERE id=$1',[id])).rows).toEqual([{ status:'confirmed' }])
+  expect((await execute('other','SELECT status FROM inspection_bookings WHERE id=$1',[id])).rows).toHaveLength(0)
+})
+
+test('only the Director approves or sends counteroffers and the client replies to the current version', async () => {
+  await concession('ia','submit',{ amount:'80.00',reason:'Customer proposal' })
+  expect((await db.query("SELECT user_id FROM notifications WHERE entity='concession' AND body LIKE '%submitted to hod'")).rows)
+    .toContainEqual({ user_id:ids.admin_officer })
+  await concession('hod','hod_forward')
+  expect((await db.query("SELECT user_id FROM notifications WHERE entity='concession' AND body LIKE '%pending director approval'")).rows)
+    .toEqual(expect.arrayContaining([{ user_id:ids.coo },{ user_id:ids.admin_officer }]))
+  for (const role of ['hod','coo','admin_officer','ia','super_admin']) {
+    await expect(concession(role,'director_approve')).rejects.toThrow()
+    await expect(concession(role,'director_counteroffer',{ amount:88 })).rejects.toThrow()
+  }
+  await concession('director','director_counteroffer',{ amount:88 })
+  const oldToken = (await db.query<{ counteroffer_token:string }>(
+    'SELECT counteroffer_token FROM concession_requests WHERE transaction_id=$1',[sale],
+  )).rows[0]!.counteroffer_token
+  await concession('customer','customer_counteroffer_decline',{ recordId:oldToken })
+  expect((await db.query('SELECT concession_status,final_price FROM property_transactions WHERE id=$1',[sale])).rows)
+    .toEqual([{ concession_status:'returned_for_clarification',final_price:null }])
+  await concession('ia','resubmit',{ amount:80,reason:'Client requested a revised counteroffer' })
+  await concession('hod','hod_forward')
+  await concession('director','director_counteroffer',{ amount:90,comment:'Hall 7 can offer the property at this price.' })
+  const current = (await db.query<{ counteroffer_token:string }>(
+    'SELECT counteroffer_token FROM concession_requests WHERE transaction_id=$1',[sale],
+  )).rows[0]!.counteroffer_token
+  expect((await db.query("SELECT user_id FROM notifications WHERE entity='concession' AND body LIKE '%counteroffer proposed'")).rows)
+    .toEqual(expect.arrayContaining([{ user_id:ids.ia },{ user_id:ids.hod },{ user_id:ids.customer }]))
+  await expect(concession('director','director_approve')).rejects.toThrow('Wait for the client')
+  await expect(concession('customer','customer_counteroffer_accept',{ recordId:oldToken })).rejects.toThrow('has changed')
+  await expect(concession('other','customer_counteroffer_accept',{ recordId:current })).rejects.toThrow()
+  await concession('customer','customer_counteroffer_accept',{ recordId:current })
+  expect((await db.query('SELECT stage,final_price FROM property_transactions WHERE id=$1',[sale])).rows)
+    .toEqual([{ stage:'concession',final_price:null }])
+  await concession('director','director_approve')
+  await concession('director','director_approve')
+  const approvals = await db.query<{ count: number }>("SELECT count(*)::int AS count FROM concession_approvals WHERE decision='approved'")
+  expect(approvals.rows[0]?.count).toBe(1)
+  const result = await db.query<{ stage:string; final_price:string }>('SELECT stage,final_price FROM property_transactions WHERE id=$1',[sale])
+  expect(result.rows[0]).toEqual({ stage:'application', final_price:'90.00' })
+})
+
+test('requires a reviewed application before the IA issues the offer and activates the client account after payment', async () => {
+  await concession('ia','submit',{ amount:85,reason:'Revised proposal before issue' })
+  await concession('hod','hod_forward')
+  await expect(concession('coo','coo_approve')).rejects.toThrow()
+  await concession('director','director_approve')
+  await action('ia','record_approved_price_acceptance',{ comment:'Accepted in person at the office.' })
+  await expect(action('admin_officer','client_file_open')).rejects.toThrow('A verified payment receipt is required')
+  await expect(action('ia','offer_issue',{ terms:'Test terms' })).rejects.toThrow()
+  await expect(action('ia','application_open',{ clientEmail:'someone-else@example.test' })).rejects.toThrow()
+  await action('ia','application_open')
+  expect((await db.query('SELECT agreed_price,status FROM application_forms WHERE transaction_id=$1',[sale])).rows)
+    .toEqual([{ agreed_price:'85.00',status:'draft' }])
+  const application = { address:'Ibadan',idType:'Passport',idNumber:'TEST',kinName:'Test Person',kinPhone:'08033334444',
+    kinRelationship:'Sibling',signature:'Customer Example',declaration:true }
+  await expect(action('customer','application_submit',{ application })).rejects.toThrow('Attach the passport and KYC as separate files')
+  const kycPath = sale+'/'+ids.customer+'/kyc.pdf'
+  const passportPath = sale+'/'+ids.customer+'/passport.pdf'
+  await db.query("INSERT INTO storage.objects VALUES('application-documents',$1),('application-documents',$2)",[kycPath,passportPath])
+  await action('customer','application_submit',{ application,path:kycPath,passportPath })
+  await expect(action('ia','offer_issue',{ terms:'Test terms' })).rejects.toThrow()
+  await action('admin_officer','application_review')
+  await expect(action('admin_officer','offer_issue',{ terms:'Test terms' })).rejects.toThrow()
+  await expect(action('ia','offer_issue',{ terms:'Test terms' })).rejects.toThrow('Set the company payment account')
+  await execute('super_admin','SELECT erp_set_offer_bank($1,$2,$3)',['Example Bank','Hall 7','0012345678'])
+  await action('ia','offer_issue',{ terms:'Test terms' })
+  const issued = (await db.query<{ id:string; area_sqm:string; unit_count:number | null; payment_account:{ account_number:string } }>(
+    'SELECT id,area_sqm,unit_count,payment_account FROM offer_letters WHERE transaction_id=$1',[sale],
+  )).rows[0]!
+  expect(issued.area_sqm).toBe('500.00')
+  expect(issued.unit_count).toBeNull()
+  expect(issued.payment_account.account_number).toBe('0012345678')
+  offer = issued.id
+  await expect(action('ia','offer_record_signature',{ recordId:offer })).rejects.toThrow()
+  const signedCopy = sale+'/'+ids.ia+'/signed.pdf'
+  await db.query("INSERT INTO storage.objects VALUES('signed-offer-letters',$1)",[signedCopy])
+  await action('ia','offer_record_signature',{ recordId:offer,path:signedCopy })
+  expect((await db.query('SELECT acceptance_method FROM offer_letters WHERE id=$1',[offer])).rows)
+    .toEqual([{ acceptance_method:'signed_copy' }])
+  const path = sale+'/'+ids.customer+'/evidence.pdf'
+  await db.query("INSERT INTO storage.objects VALUES('payment-evidence',$1)",[path])
+  await action('customer','payment_submit',{ path, amount:'40.00', reference:'BANK-1', paymentType:'installment' })
+  payment = (await db.query<{ id:string }>('SELECT id FROM payments WHERE transaction_id=$1',[sale])).rows[0]!.id
+  await expect(action('ia','payment_verify',{ recordId:payment })).rejects.toThrow()
+  await action('finance_officer','payment_verify',{ recordId:payment })
+  await action('finance_officer','payment_verify',{ recordId:payment })
+  expect((await db.query('SELECT stage FROM property_transactions WHERE id=$1',[sale])).rows).toEqual([{ stage:'client_account' }])
+  await expect(action('ia','agreement_submit')).rejects.toThrow()
+  expect((await db.query('SELECT * FROM payment_receipts')).rows).toHaveLength(1)
+  await expect(action('ia','client_file_open')).rejects.toThrow()
+  await action('admin_officer','client_file_open')
+  await action('admin_officer','client_file_open')
+  expect((await execute('customer','SELECT account_number FROM client_accounts')).rows)
+    .toEqual([{ account_number:'H7-00000000001' }])
+  expect((await execute('other','SELECT account_number FROM client_accounts')).rows).toHaveLength(0)
+  expect((await db.query('SELECT stage FROM property_transactions WHERE id=$1',[sale])).rows).toEqual([{ stage:'sales_agreement' }])
+  expect((await execute('customer','SELECT id FROM client_files WHERE transaction_id=$1',[sale])).rows).toHaveLength(1)
+  expect((await execute('other','SELECT id FROM client_files WHERE transaction_id=$1',[sale])).rows).toHaveLength(0)
+})
+
+test('both departmental signatures are required and Management can track handover and ownership transfer', async () => {
+  await action('ia','agreement_submit')
+  const { rows:snapshots } = await db.query<{ snapshot:Record<string,unknown> }>(
+    "SELECT snapshot FROM document_versions WHERE entity='sales_agreement' AND version=1",
+  )
+  expect(snapshots[0]?.snapshot).toMatchObject({ property_type:'Land',initial_deposit:40,outstanding_balance:45 })
+  await expect(action('legal_officer','investment_issue')).rejects.toThrow()
+  await action('finance_officer','agreement_finance_return',{ version:1 })
+  await action('ia','agreement_submit')
+  await expect(action('finance_officer','agreement_finance_sign',{ version:1 })).rejects.toThrow()
+  await expect(action('ia','agreement_finance_sign',{ version:2 })).rejects.toThrow()
+  await action('finance_officer','agreement_finance_sign',{ version:2 })
+  expect((await db.query('SELECT stage FROM property_transactions WHERE id=$1',[sale])).rows[0]).toEqual({ stage:'sales_agreement' })
+  await expect(action('legal_officer','investment_prepare')).rejects.toThrow()
+  await action('admin_officer','agreement_admin_sign',{ version:2 })
+  expect((await db.query('SELECT stage FROM property_transactions WHERE id=$1',[sale])).rows[0]).toEqual({ stage:'documentation' })
+  const path = sale+'/'+ids.legal_officer+'/investment.pdf'
+  await db.query("INSERT INTO storage.objects VALUES('investment-documents',$1)",[path])
+  const prepared = await action('legal_officer','investment_prepare',{ title:'Investment record',path })
+  const document = (prepared.rows[0] as { erp_sales_action: { recordId: string } }).erp_sales_action.recordId
+  await expect(action('legal_officer','investment_issue',{ recordId:document })).rejects.toThrow()
+  await action('legal_officer','investment_ready',{ recordId:document })
+  await action('legal_officer','investment_issue',{ recordId:document })
+  expect((await execute('coo','SELECT stage FROM property_transactions WHERE id=$1',[sale])).rows)
+    .toEqual([{ stage:'handover' }])
+  await expect(action('admin_officer','transfer_record',{ comment:'Transfer recorded' })).rejects.toThrow()
+  await action('admin_officer','handover_record',{ comment:'Client signed collection record.' })
+  expect((await execute('director','SELECT stage FROM property_transactions WHERE id=$1',[sale])).rows)
+    .toEqual([{ stage:'ownership_transfer' }])
+  await action('admin_officer','transfer_record',{ comment:'Transfer verified by Administration.' })
+  expect((await db.query('SELECT stage FROM property_transactions WHERE id=$1',[sale])).rows[0]).toEqual({ stage:'completed' })
+  expect((await execute('other','SELECT id FROM property_transactions WHERE id=$1',[sale])).rows).toHaveLength(0)
+  await expect(execute('customer','SELECT file_path FROM investment_documents')).rejects.toThrow()
+})
+
+test('a client who accepts the company price goes straight to application without a concession', async () => {
+  const registration = await execute('ia','SELECT erp_register_prospect($1) AS result',[{
+    projectId:project,fullName:'Customer Example',email:'customer@test.invalid',phone:'08011112222',
+    interestedUnit:'Plot 21',propertyType:'Land',leadSource:'Walk-in',
+  }])
+  const id = (registration.rows[0] as { result:{ transaction:{ id:string } } }).result.transaction.id
+  await execute('customer','SELECT erp_sales_action($1,$2,$3)',[id,'accept_standard',{}])
+  expect((await db.query('SELECT stage,concession_status FROM property_transactions WHERE id=$1',[id])).rows)
+    .toEqual([{ stage:'application',concession_status:null }])
+  await expect(execute('ia','SELECT erp_sales_action($1,$2,$3)',[id,'offer_issue',{ terms:'Company price in full' }])).rejects.toThrow()
+  // Check reuse when this second purchase reaches the first receipt.
+  await db.query("UPDATE property_transactions SET stage='client_account',payment_status='partial' WHERE id=$1",[id])
+  const deposit = await db.query<{ id:string }>(`
+    INSERT INTO payments(transaction_id,amount,payment_type,status) VALUES($1,10,'installment','verified') RETURNING id
+  `,[id])
+  await db.query("INSERT INTO payment_receipts(payment_id,receipt_number,amount) VALUES($1,'REPEAT-RECEIPT',10)",[deposit.rows[0]!.id])
+  await execute('admin_officer','SELECT erp_sales_action($1,$2,$3)',[id,'client_file_open',{}])
+  const accounts = await db.query<{ account_id:string }>('SELECT account_id FROM client_files WHERE transaction_id IN ($1,$2)',[sale,id])
+  expect(accounts.rows).toHaveLength(2)
+  expect(accounts.rows[0]?.account_id).toBe(accounts.rows[1]?.account_id)
+})
+
+test('staff can send and reply to private memos across departments', async () => {
+  const directory = await execute('admin_officer','SELECT * FROM erp_memo_directory()')
+  expect(directory.rows).toEqual(expect.arrayContaining([
+    { id:ids.finance_officer,name:'finance_officer',role:'finance_officer' },
+  ]))
+  expect(directory.rows.some(row => (row as { id:string }).id === ids.customer)).toBe(false)
+  const send = (role:string,recipient:string|null,thread:string|null,subject:string|null,message:string) =>
+    execute(role,'SELECT erp_send_memo($1,$2,$3,$4) AS id',[recipient,thread,subject,message])
+  await expect(send('customer',ids.finance_officer,null,'Test','Hello')).rejects.toThrow('Staff access required')
+  await expect(send('admin_officer',ids.customer,null,'Test','Hello')).rejects.toThrow('Recipient is unavailable')
+  await expect(send('admin_officer',ids.finance_officer,null,'Test',' \n\t ')).rejects.toThrow('Invalid memo text')
+  const result = await send('admin_officer',ids.finance_officer,null,'Review receipt','Please check the receipt.')
+  const id = (result.rows[0] as { id:string }).id
+  const financeInbox = await execute('finance_officer','SELECT id,subject,unread FROM erp_memo_inbox(1)')
+  expect(financeInbox.rows).toEqual([{ id,subject:'Review receipt',unread:1 }])
+  await expect(send('super_admin',null,id,null,'Read it')).rejects.toThrow('Conversation not available')
+  expect((await execute('super_admin','SELECT id FROM erp_memo_thread($1)',[id])).rows).toHaveLength(0)
+  expect((await execute('customer','SELECT * FROM erp_memo_directory()')).rows).toHaveLength(0)
+  expect((await execute('director','SELECT body FROM memo_messages WHERE thread_id=$1',[id])).rows).toHaveLength(0)
+  expect((await execute('director','SELECT id FROM memo_threads WHERE id=$1',[id])).rows).toHaveLength(0)
+  await expect(execute('finance_officer','UPDATE memo_messages SET body=$2 WHERE thread_id=$1',[id,'Changed'])).rejects.toThrow()
+  await execute('finance_officer',"UPDATE notifications SET is_read=true WHERE entity='internal_memo' AND entity_id=$1",[id])
+  expect((await execute('finance_officer','SELECT unread FROM erp_memo_inbox(1)')).rows).toEqual([{ unread:0 }])
+  await send('finance_officer',ids.ia,id,null,'Receipt verified.')
+  expect((await execute('admin_officer','SELECT sender_id,body FROM memo_messages WHERE thread_id=$1 ORDER BY created_at',[id])).rows)
+    .toEqual([
+      { sender_id:ids.admin_officer,body:'Please check the receipt.' },
+      { sender_id:ids.finance_officer,body:'Receipt verified.' },
+    ])
+  expect((await execute('ia','SELECT id FROM erp_memo_inbox(1)')).rows).toHaveLength(0)
+  await execute('super_admin','SELECT erp_assign_role($1,$2)',[ids.finance_officer,'customer'])
+  try {
+    expect((await execute('finance_officer','SELECT body FROM memo_messages WHERE thread_id=$1',[id])).rows).toHaveLength(0)
+    expect((await execute('finance_officer',"SELECT id FROM notifications WHERE entity='internal_memo' AND entity_id=$1",[id])).rows).toHaveLength(0)
+    await expect(send('admin_officer',null,id,null,'Follow up')).rejects.toThrow('Recipient is unavailable')
+  } finally {
+    await execute('super_admin','SELECT erp_assign_role($1,$2)',[ids.finance_officer,'finance_officer'])
+  }
+})
+
+test('each staff role can choose a colleague and start a memo', async () => {
+  for (const sender of ['ia','hod','admin_officer','finance_officer','legal_officer','director','coo','super_admin']) {
+    const recipient = sender === 'finance_officer' ? 'admin_officer' : 'finance_officer'
+    const directory = await execute(sender,'SELECT id FROM erp_memo_directory()')
+    expect(directory.rows).toContainEqual({ id:ids[recipient] })
+    const created = await execute(sender,'SELECT erp_send_memo($1,NULL,$2,$3) AS id',
+      [ids[recipient],'Cross-department note','Message for the selected colleague.'])
+    const thread = (created.rows[0] as { id:string }).id
+    const result = await execute(recipient,'SELECT created_by,recipient_id FROM memo_threads WHERE id=$1',[thread])
+    expect(result.rows).toEqual([{ created_by:ids[sender],recipient_id:ids[recipient] }])
+  }
+})
+
+test('the Hall 7 catalogue import keeps parent links, prices and inactive status on retry', async () => {
+  const migration = new URL('../supabase/migrations/20261206001500_import_hall_7_projects.sql',import.meta.url)
+  const originals = await db.query(
+    "SELECT name,status FROM property_projects WHERE name NOT IN ('Test development','Upcoming development') ORDER BY name",
+  )
+  expect(originals.rows).toHaveLength(12)
+  expect(originals.rows.filter(row => (row as { status:string }).status === 'closed')).toEqual([
+    { name:'Vostra Park',status:'closed' },
+  ])
+  expect((await db.query(`
+    SELECT child.name, child.property_types, parent.name AS parent
+    FROM property_projects child JOIN property_projects parent ON parent.id=child.parent_project_id
+    ORDER BY child.name
+  `)).rows).toEqual([
+    { name:'Bridge Garnet',property_types:['House','Land'],parent:'Bridge Apartment and Town houses' },
+    { name:'Bridge Peridot',property_types:['House'],parent:'Bridge Apartment and Town houses' },
+  ])
+  await db.query("UPDATE property_projects SET name='The Cape at Apo Saraji',standard_price=100000000 WHERE name='The Cape'")
+  await db.exec(await readFile(migration,'utf8'))
+  expect((await db.query("SELECT count(*)::int AS count FROM property_projects WHERE name NOT IN ('Test development','Upcoming development')")).rows)
+    .toEqual([{ count:12 }])
+  expect((await db.query("SELECT standard_price FROM property_projects WHERE name='The Cape at Apo Saraji'")).rows)
+    .toEqual([{ standard_price:'100000000.00' }])
+})
+
+test('the sole HOD regains visibility, metrics and missed alerts for an unassigned advisor', async () => {
+  await db.query('DELETE FROM department_members WHERE profile_id=$1',[ids.another])
+  const latest = await execute('another','SELECT erp_register_prospect($1) AS result',[{
+    projectId:project,fullName:'Prospect awaiting delivery',phone:'08051110000',propertyType:'Land',leadSource:'Call',
+  }])
+  const transaction = (latest.rows[0] as { result:{ transaction:{ id:string;reference_number:string } } }).result.transaction
+  const prospectAccess = () => execute('hod','SELECT id FROM property_transactions WHERE id=$1',[transaction.id])
+  const metrics = async () => (await execute('hod','SELECT erp_operational_metrics() AS metrics')).rows[0] as {
+    metrics: { advisors: number; new_prospects: number; pending_concessions: number }
+  }
+  const before = (await metrics()).metrics
+  const advisorProspects = await execute('another',"SELECT id FROM property_transactions WHERE stage='prospect'")
+  expect((await prospectAccess()).rows).toHaveLength(0)
+  await db.exec(await readFile(new URL('../supabase/migrations/20261206002000_assign_unassigned_marketing_advisors.sql',import.meta.url),'utf8'))
+  expect((await prospectAccess()).rows).toEqual([{ id:transaction.id }])
+  const recovered = (await metrics()).metrics
+  expect(recovered).toMatchObject({ advisors:before.advisors + 1,new_prospects:before.new_prospects + advisorProspects.rows.length })
+  await execute('another','SELECT erp_concession($1,$2,$3)',[transaction.id,'submit',{ amount:80,reason:'Client proposal' }])
+  expect((await metrics()).metrics.pending_concessions).toBe(recovered.pending_concessions + 1)
+  const link = '/transactions/' + transaction.id
+  const alerts = (role:string) => execute(role,'SELECT title,link,is_read FROM erp_workspace_notifications() WHERE link=$1',[link])
+  await db.query("DELETE FROM notifications WHERE entity_id=$1 AND title='New prospect registered'",[transaction.id])
+  for (const role of ['hod','director','admin_officer']) {
+    const expected = { title:'New prospect registered',link,is_read:false }
+    expect((await alerts(role)).rows).toContainEqual(expected)
+    const again = await alerts(role)
+    expect(again.rows.filter(entry => (entry as { title:string }).title === expected.title)).toEqual([expected])
+  }
+  await execute('hod',"UPDATE notifications SET is_read=true WHERE entity_id=$1 AND title='New prospect registered'",[transaction.id])
+  expect((await alerts('hod')).rows).toContainEqual({ title:'New prospect registered',link,is_read:true })
+  expect((await alerts('other')).rows).toHaveLength(0)
+  await execute('hod','SELECT erp_concession($1,$2,$3)',[transaction.id,'hod_forward',{}])
+
+  await db.query("UPDATE profiles SET system_role='hod' WHERE id=$1",[ids.director])
+  await execute('super_admin','SELECT erp_set_supervisor($1,$2)',[ids.another,ids.director])
+  await db.query('DELETE FROM department_members WHERE profile_id=$1',[ids.ia])
+  await db.query("UPDATE profiles SET system_role='customer' WHERE id=$1",[ids.ia])
+  await db.query("UPDATE profiles SET system_role='ia' WHERE id=$1",[ids.ia])
+  expect((await prospectAccess()).rows).toHaveLength(0)
+  expect((await db.query('SELECT supervisor_id FROM department_members WHERE profile_id=$1',[ids.ia])).rows).toHaveLength(0)
+
+  await db.query("UPDATE profiles SET system_role='director' WHERE id=$1",[ids.director])
+  expect((await db.query('SELECT supervisor_id FROM department_members WHERE profile_id=$1',[ids.ia])).rows)
+    .toEqual([{ supervisor_id:ids.hod }])
+  expect((await db.query('SELECT supervisor_id FROM department_members WHERE profile_id=$1',[ids.another])).rows)
+    .toEqual([{ supervisor_id:ids.director }])
+})

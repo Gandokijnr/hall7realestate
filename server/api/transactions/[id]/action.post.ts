@@ -1,0 +1,35 @@
+import { z } from 'zod'
+import { positiveNaira } from '../../../utils/naira-schema'
+
+const text = (limit: number) => z.string().trim().min(1).max(limit)
+const action = z.object({
+  command: z.enum(['accept_standard','record_standard_acceptance','record_approved_price_acceptance',
+    'application_open','application_submit','kyc_record','application_review','application_return',
+    'offer_issue','offer_reissue','offer_accept','offer_decline','offer_record_signature','payment_submit','payment_verify','client_file_open','agreement_submit',
+    'agreement_admin_sign','agreement_admin_return','agreement_finance_sign','agreement_finance_return',
+    'investment_prepare','investment_ready','investment_issue','investment_correction','handover_record','transfer_record']),
+  recordId: z.uuid().optional(), version: z.number().int().positive().optional(), comment: z.string().max(2000).optional(),
+  path: z.string().max(220).optional(), passportPath: z.string().max(220).optional(), terms: text(4000).optional(), title: text(150).optional(),
+  amount: positiveNaira.optional(),
+  clientEmail: z.email().max(254).optional(),
+  reference: text(120).optional(), paymentType: z.enum(['full','installment']).optional(),
+  application: z.object({
+    address: text(300), idType: text(80), idNumber: text(100), kinName: text(150), kinPhone: text(30),
+    kinRelationship: text(100), signature: text(150), arrangement: z.string().trim().max(300),
+    declaration: z.literal(true),
+  }).optional(),
+})
+
+export default defineEventHandler(async (event) => {
+  const { sale, client } = await requireSale(event)
+  const input = action.safeParse(await readBody(event))
+  if (!input.success) throw createError({ statusCode: 400, statusMessage: 'Check the action and required fields' })
+  const { command, ...payload } = input.data
+  const { data, error } = await client.rpc('erp_sales_action', { target: sale.id, command, payload })
+  if (error) throw createError({ statusCode: error.code === '42501' ? 403 : 409,
+    statusMessage:'Action rejected for this transaction',
+    data:error.code === 'P0001' ? { detail:command === 'record_approved_price_acceptance'
+      ? 'Check that the price has final approval and record how the client accepted it.'
+      : error.message } : undefined })
+  return { ok: true, ...data }
+})

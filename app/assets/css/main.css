@@ -1,0 +1,32 @@
+@import "tailwindcss";
+@import "@nuxt/ui";
+
+:root { color-scheme: light; --paper: #f5f6f2; --ink: #202b26; --brand: #175642; --line: #d8e0d9; }
+body { margin: 0; background: var(--paper); color: var(--ink); font-family: system-ui, sans-serif; }
+a { color: var(--brand); }
+a:hover { text-decoration: underline; }
+h1, h2, h3 { line-height: 1.12; font-weight: 700; }
+h1 { font-size: clamp(2rem, 6vw, 4.6rem); letter-spacing: -.045em; }
+h2 { font-size: 1.65rem; }
+h3 { font-size: 1.2rem; }
+.brand { font-size: 1.15rem; font-weight: 750; }
+.public-header { display: flex; justify-content: space-between; align-items: center; padding: 1rem max(5vw, 1rem); background: white; border-bottom: 1px solid var(--line); }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
+.button { display: inline-flex; justify-content: center; background: var(--brand); color: white; padding: .65rem 1rem; border-radius: .45rem; font-weight: 650; cursor: pointer; }
+.button:disabled { opacity: .55; cursor: wait; }
+.hero { background: #e6eee4; display: grid; gap: 1.25rem; justify-items: start; padding: clamp(3rem, 10vw, 8rem) max(5vw, 1rem); }
+.hero > p { max-width: 42rem; }
+.eyebrow { font-size: .86rem; font-weight: 700; color: var(--brand); }
+.content { padding: 2rem max(5vw, 1rem); display: grid; gap: 1.25rem; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: 1rem; }
+.panel, .auth-card { background: white; border: 1px solid var(--line); border-radius: .65rem; padding: 1.25rem; }
+.panel img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: .4rem; }
+.stack, .auth-card, label { display: grid; gap: .75rem; }
+.auth-card { max-width: 30rem; margin: 4rem auto; width: calc(100% - 2rem); gap: 1.5rem; }
+.auth-card h1 { font-size: 2rem; }
+label { gap: .35rem; font-weight: 600; }
+input, textarea, select { border: 1px solid #aab9b0; padding: .55rem .7rem; background: white; border-radius: .35rem; width: 100%; font-weight: 400; }
+.error { color: #a01e22; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; text-align: left; }
+th, td { padding: .65rem; border-bottom: 1px solid var(--line); }
