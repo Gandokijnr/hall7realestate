@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { companyName } from '~~/shared/branding'
 import { z } from 'zod'
 import { homeForRole } from '~/utils/roles'
+
+definePageMeta({ layout: 'public' })
 
 const route = useRoute()
 const modes = {
@@ -68,7 +69,6 @@ async function submit() {
 
 <template>
   <main class="auth-card">
-    <NuxtLink class="brand" to="/">{{ companyName }}</NuxtLink>
     <h1>{{ modes[mode] }}</h1>
     <form class="stack" @submit.prevent="submit">
       <template v-if="mode === 'register'">
@@ -89,10 +89,6 @@ async function submit() {
       <p v-if="status" role="status">{{ status }}</p>
       <button class="button" :disabled="busy">{{ busy ? 'Please wait…' : modes[mode] }}</button>
     </form>
-    <nav class="actions">
-      <NuxtLink v-if="mode !== 'login'" to="/login">Sign in</NuxtLink>
-      <NuxtLink v-if="mode !== 'register'" to="/register">Register</NuxtLink>
-      <NuxtLink v-if="mode === 'login'" to="/forgot-password">Forgot password?</NuxtLink>
-    </nav>
+    <NuxtLink v-if="mode === 'login'" to="/forgot-password">Forgot password?</NuxtLink>
   </main>
 </template>

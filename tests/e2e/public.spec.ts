@@ -1,10 +1,20 @@
 import { expect, test } from '@playwright/test'
 
 test('landing links to the shared registration form', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 500 })
   await page.goto('/')
   await expect(page).toHaveTitle('Hall 7 ERP')
   await expect(page.getByRole('link', { name: 'Hall 7', exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Find your next property' })).toBeVisible()
+  await page.getByRole('link', { name: 'Browse properties' }).click()
+  await expect(page).toHaveURL(/#projects$/)
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
+  const header = page.getByRole('banner')
+  expect((await header.boundingBox())?.y).toBe(0)
+  await expect(header.getByRole('link', { name: 'Sign in' })).toBeInViewport()
+  await page.getByRole('link', { name: 'Make an enquiry' }).click()
+  await expect(header.getByRole('link', { name: 'Hall 7', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Make a property enquiry' })).toBeVisible()
   await page.getByRole('link', { name: 'Register', exact: true }).click()
   await expect(page.getByRole('link', { name: 'Hall 7', exact: true })).toBeVisible()
   await expect(page.getByLabel('First name')).toBeVisible()

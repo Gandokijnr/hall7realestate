@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { companyName } from '~~/shared/branding'
+definePageMeta({ layout: 'public' })
+
 const route = useRoute()
 const inspection = computed(() => route.query.type === 'inspection')
 const { data, error } = await useLazyFetch('/api/projects')
@@ -36,7 +37,6 @@ async function submit() {
 
 <template>
   <main class="auth-card">
-    <NuxtLink to="/" class="brand">{{ companyName }}</NuxtLink>
     <h1>{{ inspection ? 'Book an inspection' : 'Make a property enquiry' }}</h1>
     <p v-if="error">The project catalogue is temporarily unavailable.</p>
     <form v-else class="stack" @submit.prevent="submit">
