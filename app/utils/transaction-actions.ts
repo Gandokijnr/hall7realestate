@@ -20,6 +20,7 @@ export interface TransactionDetail {
     payment_arrangement: string; hasFile: boolean; hasPassport:boolean
     customer_correction?: string
     kyc_details?: ApplicationKyc
+    advisor_signed_copy?: boolean
   } | null
   offer: {
     id: string; status: string; issued_at: string; offer_reference: string; version: number; customer_name: string
@@ -72,7 +73,8 @@ export function transactionActions(data: TransactionDetail, role: RoleKey): Acti
       actions.push({ command: 'resubmit', label: 'Send a revised price to the HOD', concession: true, amount: true, reason: true, comment: true })
     }
     if (sale.stage === 'application' && !application) actions.push({ command:'application_open',label:'Send application form to client' })
-    if (sale.stage === 'offer_letter' && sale.application_status === 'reviewed') {
+    if (sale.stage === 'offer_letter' && (sale.application_status === 'reviewed'
+      || (application?.advisor_signed_copy && ['submitted','resubmitted'].includes(application.status)))) {
       actions.push({ command:offer ? 'offer_reissue' : 'offer_issue',label:offer ? 'Generate revised offer letter' : 'Generate offer letter',terms:true })
     }
     if (sale.stage === 'offer_letter' && offer?.status === 'issued') {

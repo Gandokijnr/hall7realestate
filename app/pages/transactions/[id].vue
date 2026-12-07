@@ -30,6 +30,7 @@ const choices = computed(() => data.value ? transactionActions(data.value, auth.
 const counterofferAction = computed(() => choices.value.find(action => action.command === 'director_counteroffer'))
 const directorApproval = computed(() => choices.value.find(action => action.command === 'director_approve'))
 const advisorDraft = computed(() => choices.value.find(action => action.command === 'application_save_draft'))
+const offerIssueAction = computed(() => choices.value.find(action => action.command === 'offer_issue'))
 const applicationHandoff = computed(() => data.value?.identity?.email
   ? choices.value.find(action => action.command === 'application_open') : undefined)
 const otherActions = computed(() => choices.value.filter(action =>
@@ -48,6 +49,7 @@ const approvalPrice = computed(() => {
 const counterofferForm = ref<HTMLFormElement>()
 const counterofferButton = ref<HTMLButtonElement>()
 const approvalButton = ref<HTMLButtonElement>()
+const offerTerms = ref<HTMLTextAreaElement>()
 const applicationAddress = ref<HTMLInputElement>()
 const advisorDraftButton = ref<HTMLButtonElement>()
 const feedback = ref('')
@@ -103,6 +105,13 @@ async function showAdvisorDraft(open: boolean) {
   await nextTick()
   if (open) applicationAddress.value?.focus()
   else advisorDraftButton.value?.focus()
+}
+
+async function openOfferTerms() {
+  if (!offerIssueAction.value || busy.value) return
+  selection.value = offerIssueAction.value.command
+  await nextTick()
+  offerTerms.value?.focus()
 }
 
 if (route.query.action === 'counteroffer') {
@@ -303,6 +312,11 @@ function label(value: string) {
         </ol>
       </details>
     </header>
+    <section v-if="offerIssueAction && data.application?.advisor_signed_copy && !data.offer" class="panel stack" aria-label="Issue offer letter">
+      <h2>Next step · Offer letter</h2>
+      <p>The signed client application has been submitted. Enter the offer terms and issue the letter.</p>
+      <div><button type="button" class="button" :disabled="busy" @click="openOfferTerms">Prepare offer letter</button></div>
+    </section>
     <section v-if="applicationHandoff" class="panel stack" aria-label="Send application">
       <h2>Next step · Application</h2>
       <p>Send the form to the client’s portal so they can complete their details and upload their documents.</p>
@@ -405,7 +419,7 @@ function label(value: string) {
             <textarea v-model="form.comment" maxlength="2000" :required="['application_return','investment_correction',
               'record_standard_acceptance','record_approved_price_acceptance','handover_record','transfer_record'].includes(selected.command)" />
           </label>
-          <label v-if="selected.terms">Offer terms <textarea v-model="form.terms" maxlength="4000" required /></label>
+          <label v-if="selected.terms">Offer terms <textarea ref="offerTerms" v-model="form.terms" maxlength="4000" required /></label>
           <label v-if="selected.command === 'application_open'">Client email for portal access
             <input v-model.trim="form.clientEmail" :readonly="!!data.identity?.email" type="email" maxlength="254">
           </label>

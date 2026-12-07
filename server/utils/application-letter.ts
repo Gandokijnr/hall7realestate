@@ -5,7 +5,7 @@ export type LetterSection = { title: string; fields: Field[] }
 type ApplicationLetter = {
   company: string; project: string; reference: string; status: string
   columns: [LetterSection[], LetterSection[]]
-  logo?: Uint8Array | null; photo?: { bytes: Uint8Array; format: 'jpg' | 'png' }
+  logo?: Uint8Array | null; showHeaderLogo?: boolean; photo?: { bytes: Uint8Array; format: 'jpg' | 'png' }
 }
 
 export async function renderApplicationLetter(letter: ApplicationLetter) {
@@ -50,7 +50,16 @@ export async function renderApplicationLetter(letter: ApplicationLetter) {
     return lines
   }
 
-  const pages = [pdf.addPage(paper)]
+  const original = ['submitted','resubmitted','reviewed'].includes(letter.status)
+  function addPage() {
+    const page = pdf.addPage(paper)
+    if (original && logo) {
+      const size = logo.scaleToFit(460,220)
+      page.drawImage(logo,{ ...size,x:(paper[0]-size.width)/2,y:(paper[1]-size.height)/2,opacity:.10 })
+    }
+    return page
+  }
+  const pages = [addPage()]
   const front = pages[0]!
   const photoBox = { x:margin,y:701,width:75,height:92 }
   front.drawRectangle({ ...photoBox,borderWidth:.7,borderColor:rule })
@@ -59,7 +68,7 @@ export async function renderApplicationLetter(letter: ApplicationLetter) {
     front.drawImage(photo,{ ...size,x:photoBox.x+(75-size.width)/2,y:photoBox.y+13+(75-size.height)/2 })
   }
   front.drawText('Passport photo',{ x:photoBox.x+8,y:photoBox.y+4,size:8,font:regular,color:muted })
-  if (logo) {
+  if (logo && letter.showHeaderLogo !== false) {
     const size = logo.scaleToFit(100,45)
     front.drawImage(logo,{ ...size,x:paper[0]-margin-size.width,y:795-size.height })
   }
@@ -73,7 +82,7 @@ export async function renderApplicationLetter(letter: ApplicationLetter) {
     headerY -= 13
   }
   front.drawText('APPLICATION FORM',{ x:130,y:headerY-5,size:12,font:bold,color:ink })
-  front.drawText(clean(letter.reference) + '  |  ' + clean(letter.status).replaceAll('_',' '),
+  front.drawText(clean(letter.reference) + '  |  ' + (original ? 'ORIGINAL' : clean(letter.status).replaceAll('_',' ')),
     { x:130,y:headerY-22,size:9,font:regular,color:muted })
   const contentTop = Math.min(686,headerY-37)
 
@@ -85,7 +94,7 @@ export async function renderApplicationLetter(letter: ApplicationLetter) {
       if (y - height >= 63) return
       pageIndex += 1
       if (!pages[pageIndex]) {
-        const page = pdf.addPage(paper)
+        const page = addPage()
         page.drawText('APPLICATION FORM  |  ' + clean(letter.reference),{ x:margin,y:790,size:11,font:bold,color:ink })
         pages.push(page)
       }

@@ -52,10 +52,10 @@ export default defineEventHandler(async (event) => {
     const receiptNumber = (Array.isArray(receipts) ? receipts[0] : receipts)?.receipt_number
     const subsidiary = project.data?.company_code === 'step_1'
     const company = subsidiary ? 'Step 1 Projects Development Limited' : 'Hall 7 Real Estate Company'
-    const logo = subsidiary ? undefined : await useStorage('assets:branding').getItemRaw<Uint8Array>('hall-7-logo.png')
+    const logo = await useStorage('assets:branding').getItemRaw<Uint8Array>('hall-7-logo.png')
     const pdf = await renderApplicationLetter({
       company, project:project.data.name, reference:sale.reference_number,
-      status:data.status, photo, logo,
+      status:data.status, photo, logo, showHeaderLogo:!subsidiary,
       columns:[
         [
           { title:'Client details',fields:[

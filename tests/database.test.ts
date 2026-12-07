@@ -301,6 +301,36 @@ test('the Director can approve an agreed price and open the Application stage in
     .toEqual([{ status:'submitted',submitted_by:ids.customer }])
 })
 
+test('an assigned IA submitting a signed KYC advances to offer issuance', async () => {
+  const registered = await execute('ia','SELECT erp_register_portal_prospect($1) AS result',[{
+    projectId:project, fullName:'Customer Example', email:'customer@test.invalid', phone:'08011112222',
+    propertyType:'Land', leadSource:'Call',
+  }])
+  const target = (registered.rows[0] as { result:{ transaction:{ id:string } } }).result.transaction.id
+  const salesAction = (role:string,command:string,payload = {}) =>
+    execute(role,'SELECT erp_sales_action($1,$2,$3)',[target,command,payload])
+  await salesAction('ia','record_standard_acceptance',{ comment:'Accepted the company price in person.' })
+  await salesAction('ia','application_open')
+  const path = target+'/'+ids.ia+'/signed-kyc.pdf'
+  const passportPath = target+'/'+ids.ia+'/photo.jpg'
+  await db.query("INSERT INTO storage.objects VALUES('application-documents',$1),('application-documents',$2)",[path,passportPath])
+  const application = { address:'Abuja',idType:'National ID card',idNumber:'SAMPLE',kinName:'Example Contact',
+    kinPhone:'08011112222',kinRelationship:'Sibling',arrangement:'Outright payment',signature:'Customer Example',declaration:true }
+  await salesAction('ia','kyc_record',{ application,path,passportPath })
+  expect((await execute('ia','SELECT stage,application_status FROM property_transactions WHERE id=$1',[target])).rows)
+    .toEqual([{ stage:'offer_letter',application_status:'submitted' }])
+  expect((await db.query('SELECT advisor_signed_copy FROM application_forms WHERE transaction_id=$1',[target])).rows)
+    .toEqual([{ advisor_signed_copy:true }])
+  await expect(salesAction('ia','offer_issue',{ terms:'Sample offer terms' })).rejects.toThrow('Set the company payment account')
+  await execute('super_admin','SELECT erp_set_offer_bank($1,$2,$3)',['Example Bank','Hall 7','0012345678'])
+  try {
+    await salesAction('ia','offer_issue',{ terms:'Sample offer terms' })
+    expect((await db.query('SELECT status FROM offer_letters WHERE transaction_id=$1',[target])).rows).toEqual([{ status:'issued' }])
+  } finally {
+    await db.query("DELETE FROM system_settings WHERE key='offer_bank_account'")
+  }
+})
+
 test('requires a reviewed application before the IA issues the offer and activates the client account after payment', async () => {
   await concession('ia','submit',{ amount:85,reason:'Revised proposal before issue' })
   await concession('hod','hod_forward')

@@ -29,6 +29,7 @@ export type Database = {
           supporting_path: string | null
           customer_correction: string | null
           kyc_details: Json
+          advisor_signed_copy: boolean
           passport_path: string | null
         }
         Insert: {
@@ -55,6 +56,7 @@ export type Database = {
           supporting_path?: string | null
           customer_correction?: string | null
           kyc_details?: Json
+          advisor_signed_copy?: boolean
           passport_path?: string | null
         }
         Update: {
@@ -81,6 +83,7 @@ export type Database = {
           supporting_path?: string | null
           customer_correction?: string | null
           kyc_details?: Json
+          advisor_signed_copy?: boolean
           passport_path?: string | null
         }
         Relationships: [
