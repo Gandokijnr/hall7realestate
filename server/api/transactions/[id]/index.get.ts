@@ -1,3 +1,23 @@
+import type { Database } from '~/types/database.generated'
+
+type ApplicationRow = Database['public']['Tables']['application_forms']['Row']
+type OfferRow = Database['public']['Tables']['offer_letters']['Row']
+
+async function readWithOptionalColumns<T extends { error: { code:string; message:string } | null }>(
+  table: string, fields: string, optional: string[], read: (columns: string) => PromiseLike<T>,
+) {
+  let remaining = optional
+  while (true) {
+    const result = await read([fields, ...remaining].join(','))
+    const error = result.error
+    if (!error || !['42703','PGRST204'].includes(error.code)) return result
+    const missing = remaining.find(column => error.message.includes(column))
+    if (!missing) return result
+    console.warn('[transaction details] optional column unavailable', { table,column:missing,code:error.code })
+    remaining = remaining.filter(column => column !== missing)
+  }
+}
+
 export default defineEventHandler(async (event) => {
   const { ctx, sale, client } = await requireSale(event)
   const customer = ctx.role === 'customer'
@@ -14,10 +34,17 @@ export default defineEventHandler(async (event) => {
     admin.from('concession_requests').select(customer ? 'id,status,approved_amount,counteroffer_amount,counteroffer_token,counteroffer_reply,counteroffer_message' :
       'id,status,approved_amount,proposed_amount,counteroffer_amount,counteroffer_token,counteroffer_reply,counteroffer_message,reason,hod_remarks,discount_amount,discount_percent')
       .eq('transaction_id', sale.id).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle(),
-    admin.from('application_forms').select('id,status,full_name,email,phone,address,id_type,id_number,next_of_kin_name,next_of_kin_phone,next_of_kin_relationship,payment_arrangement,signature_name,declaration_accepted,supporting_path,passport_path,customer_correction,kyc_details,advisor_signed_copy')
-      .eq('transaction_id', sale.id).maybeSingle(),
-    admin.from('offer_letters').select('id,offer_reference,version,customer_name,customer_address,project_name,interested_unit,area_sqm,agreed_price,payment_arrangement,terms,status,issued_at,acceptance_method,signed_offer_path,property_type,property_location,unit_count,payment_account,signer_name')
-      .eq('transaction_id', sale.id).order('version', { ascending: false }).limit(1).maybeSingle(),
+    readWithOptionalColumns('application_forms',
+      'id,status,full_name,email,phone,address,id_type,id_number,next_of_kin_name,next_of_kin_phone,next_of_kin_relationship,payment_arrangement,signature_name,declaration_accepted,supporting_path,passport_path,customer_correction',
+      ['kyc_details','advisor_signed_copy'],
+      columns => admin.from('application_forms').select(columns).eq('transaction_id', sale.id).maybeSingle()
+        .overrideTypes<Partial<ApplicationRow>, { merge:false }>()),
+    readWithOptionalColumns('offer_letters',
+      'id,offer_reference,version,customer_name,customer_address,project_name,interested_unit,area_sqm,agreed_price,payment_arrangement,terms,status,issued_at,acceptance_method,signed_offer_path,property_type,property_location,unit_count,payment_account',
+      ['signer_name'],
+      columns => admin.from('offer_letters').select(columns)
+        .eq('transaction_id', sale.id).order('version',{ ascending:false }).limit(1).maybeSingle()
+        .overrideTypes<Partial<OfferRow>, { merge:false }>()),
     admin.from('payments').select('id,amount,payment_type,status,bank_transfer_reference,created_at,verified_at,evidence_path,payment_receipts(id,receipt_number)')
       .eq('transaction_id', sale.id).order('created_at', { ascending: false }),
     agreementVisible ? admin.from('sales_agreements').select('id,status,version,admin_signed_at,finance_signed_at,admin_comments,finance_comments')
@@ -28,6 +55,9 @@ export default defineEventHandler(async (event) => {
     client.from('client_files').select('id,opened_at,client_accounts(account_number)').eq('transaction_id',sale.id).maybeSingle(),
   ])
   if (results.some(result => result?.error)) {
+    const queries = ['prospect','customer','advisor','concession','application','offer','payments','agreement','investments','stage history','client file']
+    const failures = results.flatMap((result,index) => result?.error ? [{ query:queries[index],code:result.error.code }] : [])
+    console.error('[transaction details] query failed',failures)
     throw createError({ statusCode: 500, statusMessage: 'Transaction details could not be loaded' })
   }
   const [prospect, identity, advisor, concession, application, offer, payments, agreement, documents, history, clientFile] = results
@@ -93,3 +123,4 @@ export default defineEventHandler(async (event) => {
     balance: sale.final_price === null ? null : Math.max(0, Math.round(Number(sale.final_price) * 100) - verifiedKobo) / 100,
   }
 })
+
