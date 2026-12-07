@@ -27,6 +27,7 @@ export interface TransactionDetail {
     customer_address: string; project_name: string; interested_unit: string; agreed_price: number; payment_arrangement: string; terms: string
     hasSignedCopy: boolean; acceptance_method: string | null; area_sqm:number | null
     property_type:string | null; property_location:string | null; unit_count:number | null
+    signer_name?:string | null
     payment_account:{ bank_name:string; account_name:string; account_number:string } | null
   } | null
   payments: { id: string; status: string; amount: number; bank_transfer_reference: string; hasFile: boolean;
@@ -73,8 +74,7 @@ export function transactionActions(data: TransactionDetail, role: RoleKey): Acti
       actions.push({ command: 'resubmit', label: 'Send a revised price to the HOD', concession: true, amount: true, reason: true, comment: true })
     }
     if (sale.stage === 'application' && !application) actions.push({ command:'application_open',label:'Send application form to client' })
-    if (sale.stage === 'offer_letter' && (sale.application_status === 'reviewed'
-      || (application?.advisor_signed_copy && ['submitted','resubmitted'].includes(application.status)))) {
+    if (sale.stage === 'offer_letter' && ['submitted','resubmitted','reviewed'].includes(application?.status ?? '')) {
       actions.push({ command:offer ? 'offer_reissue' : 'offer_issue',label:offer ? 'Generate revised offer letter' : 'Generate offer letter',terms:true })
     }
     if (sale.stage === 'offer_letter' && offer?.status === 'issued') {
@@ -119,7 +119,7 @@ export function transactionActions(data: TransactionDetail, role: RoleKey): Acti
       actions.push({ command:'application_submit',label:'Submit application and KYC' })
     }
     if (sale.stage === 'offer_letter' && offer?.status === 'issued') {
-      actions.push({ command: 'offer_accept', label: 'Accept offer letter', recordId: offer.id },
+      actions.push({ command: 'offer_accept', label: 'Sign and accept offer letter', recordId: offer.id },
         { command: 'offer_decline', label: 'Decline offer letter', recordId: offer.id })
     }
   }

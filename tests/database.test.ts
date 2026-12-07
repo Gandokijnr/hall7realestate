@@ -325,14 +325,24 @@ test('an assigned IA submitting a signed KYC advances to offer issuance', async 
   await expect(salesAction('ia','offer_issue',{ terms:'Sample offer terms' })).rejects.toThrow('Set the company payment account')
   await execute('super_admin','SELECT erp_set_offer_bank($1,$2,$3)',['Example Bank','Hall 7','0012345678'])
   try {
-    await salesAction('ia','offer_issue',{ terms:'Sample offer terms' })
-    expect((await db.query('SELECT status FROM offer_letters WHERE transaction_id=$1',[target])).rows).toEqual([{ status:'issued' }])
+    await salesAction('ia','offer_issue')
+    const issued = await db.query<{ id:string; status:string; offer_reference:string }>(
+      'SELECT id,status,offer_reference FROM offer_letters WHERE transaction_id=$1',[target])
+    const letter = issued.rows[0]!
+    expect(letter.status).toBe('issued')
+    expect(letter.offer_reference).toMatch(/^H7\/ADMS\/ADM\/OFFER\/\d{2}\/\d{4}\/\d+$/)
+    await expect(salesAction('customer','offer_accept',{ recordId:letter.id })).rejects.toThrow('Enter your full name')
+    await salesAction('customer','offer_accept',{ recordId:letter.id,signerName:'Customer Example' })
+    expect((await db.query('SELECT signer_name,status FROM offer_letters WHERE id=$1',[letter.id])).rows)
+      .toEqual([{ signer_name:'Customer Example',status:'customer_accepted' }])
+    expect((await execute('customer','SELECT stage FROM property_transactions WHERE id=$1',[target])).rows)
+      .toEqual([{ stage:'payment' }])
   } finally {
     await db.query("DELETE FROM system_settings WHERE key='offer_bank_account'")
   }
 })
 
-test('requires a reviewed application before the IA issues the offer and activates the client account after payment', async () => {
+test('an application submitted by the customer enables offer issuance and verified payment activates the client account', async () => {
   await concession('ia','submit',{ amount:85,reason:'Revised proposal before issue' })
   await concession('hod','hod_forward')
   await expect(concession('coo','coo_approve')).rejects.toThrow()
@@ -369,9 +379,9 @@ test('requires a reviewed application before the IA issues the offer and activat
   await execute('customer','SELECT erp_save_application_kyc($1,$2,$3)',[sale,'application_submit',{
     application,passportPath,kyc,
   }])
-  await expect(execute('ia','SELECT erp_save_application_draft($1,$2)',[sale,draft])).rejects.toThrow('must be open for editing')
-  await expect(action('ia','offer_issue',{ terms:'Test terms' })).rejects.toThrow()
-  await action('admin_officer','application_review')
+  await expect(execute('ia','SELECT erp_save_application_draft($1,$2)',[sale,draft])).rejects.toThrow('not at the application stage')
+  expect((await execute('ia','SELECT stage FROM property_transactions WHERE id=$1',[sale])).rows)
+    .toEqual([{ stage:'offer_letter' }])
   await expect(action('admin_officer','offer_issue',{ terms:'Test terms' })).rejects.toThrow()
   await expect(action('ia','offer_issue',{ terms:'Test terms' })).rejects.toThrow('Set the company payment account')
   await execute('super_admin','SELECT erp_set_offer_bank($1,$2,$3)',['Example Bank','Hall 7','0012345678'])

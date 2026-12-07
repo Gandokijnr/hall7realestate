@@ -6,12 +6,14 @@ type ApplicationLetter = {
   company: string; project: string; reference: string; status: string
   columns: [LetterSection[], LetterSection[]]
   logo?: Uint8Array | null; showHeaderLogo?: boolean; photo?: { bytes: Uint8Array; format: 'jpg' | 'png' }
+  documentTitle?: string; opening?: string[]; closing?: string[]; footer?: string
 }
 
 export async function renderApplicationLetter(letter: ApplicationLetter) {
   const pdf = await PDFDocument.create()
   pdf.setAuthor(letter.company)
-  pdf.setTitle(letter.project + ' - Application form - ' + letter.reference)
+  const title = letter.documentTitle ?? 'APPLICATION FORM'
+  pdf.setTitle(letter.project + ' - ' + title + ' - ' + letter.reference)
   const [regular,bold] = await Promise.all([
     pdf.embedFont(StandardFonts.Helvetica), pdf.embedFont(StandardFonts.HelveticaBold),
   ])
@@ -62,30 +64,45 @@ export async function renderApplicationLetter(letter: ApplicationLetter) {
   const pages = [addPage()]
   const front = pages[0]!
   const photoBox = { x:margin,y:701,width:75,height:92 }
-  front.drawRectangle({ ...photoBox,borderWidth:.7,borderColor:rule })
+  const headerX = letter.documentTitle ? margin : 130
+  if (!letter.documentTitle) front.drawRectangle({ ...photoBox,borderWidth:.7,borderColor:rule })
   if (photo) {
     const size = photo.scaleToFit(67,75)
     front.drawImage(photo,{ ...size,x:photoBox.x+(75-size.width)/2,y:photoBox.y+13+(75-size.height)/2 })
   }
-  front.drawText('Passport photo',{ x:photoBox.x+8,y:photoBox.y+4,size:8,font:regular,color:muted })
+  if (!letter.documentTitle) front.drawText('Passport photo',{ x:photoBox.x+8,y:photoBox.y+4,size:8,font:regular,color:muted })
   if (logo && letter.showHeaderLogo !== false) {
     const size = logo.scaleToFit(100,45)
     front.drawImage(logo,{ ...size,x:paper[0]-margin-size.width,y:795-size.height })
   }
   let headerY = 786
   for (const line of wrap(letter.project,310,17,bold)) {
-    front.drawText(line,{ x:130,y:headerY,size:17,font:bold,color:ink })
+    front.drawText(line,{ x:headerX,y:headerY,size:17,font:bold,color:ink })
     headerY -= 20
   }
   for (const line of wrap(letter.company,310,9)) {
-    front.drawText(line,{ x:130,y:headerY,size:9,font:regular,color:muted })
+    front.drawText(line,{ x:headerX,y:headerY,size:9,font:regular,color:muted })
     headerY -= 13
   }
-  front.drawText('APPLICATION FORM',{ x:130,y:headerY-5,size:12,font:bold,color:ink })
+  front.drawText(title,{ x:headerX,y:headerY-5,size:12,font:bold,color:ink })
   front.drawText(clean(letter.reference) + '  |  ' + (original ? 'ORIGINAL' : clean(letter.status).replaceAll('_',' ')),
-    { x:130,y:headerY-22,size:9,font:regular,color:muted })
-  const contentTop = Math.min(686,headerY-37)
+    { x:headerX,y:headerY-22,size:9,font:regular,color:muted })
+  let contentTop = letter.documentTitle ? headerY-45 : Math.min(686,headerY-37)
+  for (const paragraph of letter.opening ?? []) {
+    for (const line of wrap(paragraph,paper[0]-margin*2,10)) {
+      front.drawText(line,{ x:margin,y:contentTop,size:10,font:regular,color:ink })
+      contentTop -= 14
+    }
+    contentTop -= 8
+  }
 
+  let lastColumnPage = 0
+  let bottomOfColumns = contentTop
+  function continuation() {
+    const page = addPage()
+    page.drawText(title + '  |  ' + clean(letter.reference),{ x:margin,y:790,size:11,font:bold,color:ink })
+    pages.push(page)
+  }
   for (const [index,sections] of letter.columns.entries()) {
     let pageIndex = 0
     let y = contentTop
@@ -93,11 +110,7 @@ export async function renderApplicationLetter(letter: ApplicationLetter) {
     function ensure(height: number) {
       if (y - height >= 63) return
       pageIndex += 1
-      if (!pages[pageIndex]) {
-        const page = addPage()
-        page.drawText('APPLICATION FORM  |  ' + clean(letter.reference),{ x:margin,y:790,size:11,font:bold,color:ink })
-        pages.push(page)
-      }
+      if (!pages[pageIndex]) continuation()
       y = 766
     }
     for (const section of sections) {
@@ -120,9 +133,24 @@ export async function renderApplicationLetter(letter: ApplicationLetter) {
       }
       y -= 10
     }
+    if (pageIndex > lastColumnPage) {
+      lastColumnPage = pageIndex
+      bottomOfColumns = y
+    } else if (pageIndex === lastColumnPage) {
+      bottomOfColumns = Math.min(bottomOfColumns,y)
+    }
+  }
+  let closingY = bottomOfColumns - 10
+  for (const paragraph of letter.closing ?? []) {
+    for (const line of wrap(paragraph,paper[0]-margin*2,10)) {
+      if (closingY < 68) { continuation(); closingY = 766 }
+      pages[pages.length-1]!.drawText(line,{ x:margin,y:closingY,size:10,font:regular,color:ink })
+      closingY -= 14
+    }
+    closingY -= 7
   }
   for (const [index,page] of pages.entries()) {
-    page.drawText('This application is subject to the terms of the sales agreement.',
+    page.drawText(letter.footer ?? 'This application is subject to the terms of the sales agreement.',
       { x:margin,y:39,size:8,font:regular,color:muted })
     page.drawText(String(index+1) + ' / ' + pages.length,{ x:510,y:39,size:8,font:regular,color:muted })
   }

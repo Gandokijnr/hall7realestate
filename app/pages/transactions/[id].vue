@@ -31,6 +31,7 @@ const counterofferAction = computed(() => choices.value.find(action => action.co
 const directorApproval = computed(() => choices.value.find(action => action.command === 'director_approve'))
 const advisorDraft = computed(() => choices.value.find(action => action.command === 'application_save_draft'))
 const offerIssueAction = computed(() => choices.value.find(action => action.command === 'offer_issue'))
+const offerSignAction = computed(() => choices.value.find(action => action.command === 'offer_accept'))
 const applicationHandoff = computed(() => data.value?.identity?.email
   ? choices.value.find(action => action.command === 'application_open') : undefined)
 const otherActions = computed(() => choices.value.filter(action =>
@@ -50,6 +51,7 @@ const counterofferForm = ref<HTMLFormElement>()
 const counterofferButton = ref<HTMLButtonElement>()
 const approvalButton = ref<HTMLButtonElement>()
 const offerTerms = ref<HTMLTextAreaElement>()
+const offerSigner = ref<HTMLInputElement>()
 const applicationAddress = ref<HTMLInputElement>()
 const advisorDraftButton = ref<HTMLButtonElement>()
 const feedback = ref('')
@@ -61,7 +63,7 @@ const paymentId = ref('')
 const form = reactive({
   amount: '', reference: '', paymentType: 'installment', reason: '', comment: '', terms: '', title: '',
   address: '', idType: '', idNumber: '', kinName: '', kinPhone: '', kinRelationship: '',
-  signature: '', arrangement: '', declaration: false, clientEmail:'', kyc: {} as ApplicationKyc,
+  signature: '', signerName: '', arrangement: '', declaration: false, clientEmail:'', kyc: {} as ApplicationKyc,
 })
 
 watch(selection, () => {
@@ -80,6 +82,7 @@ watch(selection, () => {
     kinPhone: data.value?.application?.next_of_kin_phone ?? '',
     kinRelationship: data.value?.application?.next_of_kin_relationship ?? '',
     signature: data.value?.application?.signature_name ?? '',
+    signerName: '',
     arrangement: data.value?.application?.payment_arrangement ?? data.value?.prospect?.payment_arrangement ?? '',
     clientEmail:data.value?.identity?.email ?? '',
     kyc:{ ...data.value?.application?.kyc_details },
@@ -112,6 +115,14 @@ async function openOfferTerms() {
   selection.value = offerIssueAction.value.command
   await nextTick()
   offerTerms.value?.focus()
+}
+
+async function openOfferSignature() {
+  const action = offerSignAction.value
+  if (!action || busy.value) return
+  selection.value = (action.recordId ?? '') + action.command
+  await nextTick()
+  offerSigner.value?.focus()
 }
 
 if (route.query.action === 'counteroffer') {
@@ -175,6 +186,7 @@ async function submitAction(action: typeof selected.value, clientAgreed = false)
       reason: form.reason || undefined, terms: form.terms || undefined, title: form.title || undefined,
       reference: form.reference || undefined, paymentType: form.paymentType, path, passportPath,
       clientEmail: action.command === 'application_open' ? form.clientEmail || undefined : undefined,
+      signerName: action.command === 'offer_accept' ? form.signerName : undefined,
       recordId: action.command === 'payment_verify' ? paymentId.value : action.recordId, version: data.value?.agreement?.version,
       application: ['application_submit','kyc_record'].includes(action.command) ? form : undefined,
       kyc: ['application_submit','kyc_record','application_save_draft'].includes(action.command) ? form.kyc : undefined,
@@ -232,6 +244,7 @@ const applicationPreview = ref<HTMLDialogElement>()
 const applicationPreviewUrl = ref('')
 const previewLoading = ref(false)
 const previewError = ref('')
+const previewKind = ref<'application' | 'offer'>('application')
 
 async function pdfFile(kind: string, recordId: string) {
   const { data } = await client.auth.getSession()
@@ -248,19 +261,20 @@ function releaseApplicationPreview() {
 }
 onBeforeUnmount(releaseApplicationPreview)
 
-async function previewApplication(recordId: string) {
+async function previewDocument(kind: 'application' | 'offer', recordId: string) {
   if (previewLoading.value) return
   previewLoading.value = true
+  previewKind.value = kind
   previewError.value = ''
   try {
-    const pdf = await pdfFile('application',recordId)
+    const pdf = await pdfFile(kind,recordId)
     if (!applicationPreview.value) return
     releaseApplicationPreview()
     applicationPreviewUrl.value = URL.createObjectURL(pdf)
     applicationPreview.value.showModal()
   } catch {
     releaseApplicationPreview()
-    previewError.value = 'The saved application could not be previewed.'
+    previewError.value = 'The document could not be previewed.'
   } finally {
     previewLoading.value = false
   }
@@ -312,9 +326,9 @@ function label(value: string) {
         </ol>
       </details>
     </header>
-    <section v-if="offerIssueAction && data.application?.advisor_signed_copy && !data.offer" class="panel stack" aria-label="Issue offer letter">
+    <section v-if="offerIssueAction && !data.offer" class="panel stack" aria-label="Issue offer letter">
       <h2>Next step · Offer letter</h2>
-      <p>The signed client application has been submitted. Enter the offer terms and issue the letter.</p>
+      <p>The client application has been submitted. The offer uses the saved client, property and payment details. Add any project-specific terms before issuing it.</p>
       <div><button type="button" class="button" :disabled="busy" @click="openOfferTerms">Prepare offer letter</button></div>
     </section>
     <section v-if="applicationHandoff" class="panel stack" aria-label="Send application">
@@ -419,7 +433,11 @@ function label(value: string) {
             <textarea v-model="form.comment" maxlength="2000" :required="['application_return','investment_correction',
               'record_standard_acceptance','record_approved_price_acceptance','handover_record','transfer_record'].includes(selected.command)" />
           </label>
-          <label v-if="selected.terms">Offer terms <textarea ref="offerTerms" v-model="form.terms" maxlength="4000" required /></label>
+          <label v-if="selected.terms">Additional offer terms (optional) <textarea ref="offerTerms" v-model="form.terms" maxlength="4000" /></label>
+          <label v-if="selected.command === 'offer_accept'">Full name to sign the offer
+            <input ref="offerSigner" v-model.trim="form.signerName" required maxlength="150" autocomplete="name">
+            <small>Entering your name and submitting records your acceptance of this offer.</small>
+          </label>
           <label v-if="selected.command === 'application_open'">Client email for portal access
             <input v-model.trim="form.clientEmail" :readonly="!!data.identity?.email" type="email" maxlength="254">
           </label>
@@ -524,19 +542,11 @@ function label(value: string) {
         <button type="button" class="button" @click="download('passport', data.application.id)">Download passport photograph</button>
       </div>
       <div v-if="['customer','ia','admin_officer','legal_officer'].includes(auth.role)" class="actions">
-        <button class="button" type="button" :disabled="previewLoading" @click="previewApplication(data.application.id)">
+        <button class="button" type="button" :disabled="previewLoading" @click="previewDocument('application',data.application.id)">
           {{ previewLoading ? 'Loading preview…' : 'Preview application' }}
         </button>
         <button class="button" type="button" @click="downloadPdf('application', data.application.id)">Download application PDF</button>
       </div>
-      <p v-if="previewError" role="alert">{{ previewError }}</p>
-      <dialog ref="applicationPreview" class="application-preview" aria-labelledby="application-preview-title" @close="releaseApplicationPreview">
-        <div class="actions application-preview-header">
-          <h2 id="application-preview-title">Saved application preview</h2>
-          <button class="button" type="button" autofocus @click="applicationPreview?.close()">Close preview</button>
-        </div>
-        <iframe v-if="applicationPreviewUrl" :src="applicationPreviewUrl" title="Saved property application PDF"></iframe>
-      </dialog>
       </template>
     </section>
 
@@ -553,11 +563,25 @@ function label(value: string) {
       <p class="whitespace-pre-wrap">{{ data.offer.terms }}</p>
       <p v-if="data.offer.payment_account"><strong>Company payment account</strong> · {{ data.offer.payment_account.bank_name }}
         · {{ data.offer.payment_account.account_name }} · {{ data.offer.payment_account.account_number }}</p>
-      <div><button class="button" type="button" @click="downloadPdf('offer', data.offer.id)">Download offer PDF</button></div>
+      <p v-if="data.offer.signer_name"><strong>Signed by</strong> · {{ data.offer.signer_name }}</p>
+      <div class="actions">
+        <button class="button" type="button" :disabled="previewLoading" @click="previewDocument('offer',data.offer.id)">Read offer letter</button>
+        <button class="button" type="button" @click="downloadPdf('offer', data.offer.id)">Download offer PDF</button>
+        <button v-if="offerSignAction" class="button" type="button" @click="openOfferSignature">Sign offer</button>
+      </div>
       <div v-if="data.offer.hasSignedCopy && ['customer','ia','admin_officer','finance_officer','legal_officer'].includes(auth.role)">
         <button class="button" type="button" @click="download('signed_offer',data.offer.id)">Download signed offer</button>
       </div>
     </section>
+
+    <p v-if="previewError" role="alert">{{ previewError }}</p>
+    <dialog ref="applicationPreview" class="application-preview" aria-labelledby="application-preview-title" @close="releaseApplicationPreview">
+      <div class="actions application-preview-header">
+        <h2 id="application-preview-title">{{ previewKind === 'offer' ? 'Offer letter preview' : 'Saved application preview' }}</h2>
+        <button class="button" type="button" autofocus @click="applicationPreview?.close()">Close preview</button>
+      </div>
+      <iframe v-if="applicationPreviewUrl" :src="applicationPreviewUrl" :title="previewKind === 'offer' ? 'Offer letter PDF' : 'Saved property application PDF'"></iframe>
+    </dialog>
 
     <section v-if="data.payments.length" id="client-payments" class="panel stack">
       <h2>Payment history</h2>

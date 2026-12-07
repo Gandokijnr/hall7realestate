@@ -16,7 +16,7 @@ export default defineEventHandler(async (event) => {
       .eq('transaction_id', sale.id).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle(),
     admin.from('application_forms').select('id,status,full_name,email,phone,address,id_type,id_number,next_of_kin_name,next_of_kin_phone,next_of_kin_relationship,payment_arrangement,signature_name,declaration_accepted,supporting_path,passport_path,customer_correction,kyc_details,advisor_signed_copy')
       .eq('transaction_id', sale.id).maybeSingle(),
-    admin.from('offer_letters').select('id,offer_reference,version,customer_name,customer_address,project_name,interested_unit,area_sqm,agreed_price,payment_arrangement,terms,status,issued_at,acceptance_method,signed_offer_path,property_type,property_location,unit_count,payment_account')
+    admin.from('offer_letters').select('id,offer_reference,version,customer_name,customer_address,project_name,interested_unit,area_sqm,agreed_price,payment_arrangement,terms,status,issued_at,acceptance_method,signed_offer_path,property_type,property_location,unit_count,payment_account,signer_name')
       .eq('transaction_id', sale.id).order('version', { ascending: false }).limit(1).maybeSingle(),
     admin.from('payments').select('id,amount,payment_type,status,bank_transfer_reference,created_at,verified_at,evidence_path,payment_receipts(id,receipt_number)')
       .eq('transaction_id', sale.id).order('created_at', { ascending: false }),

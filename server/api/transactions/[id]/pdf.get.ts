@@ -15,16 +15,53 @@ export default defineEventHandler(async (event) => {
   let lines: [string, unknown][] = []
   if (kind === 'offer') {
     const { data } = await admin.from('offer_letters')
-      .select('offer_reference,version,customer_name,customer_address,project_name,interested_unit,area_sqm,agreed_price,payment_arrangement,terms,issued_at,property_location,property_type,unit_count,payment_account')
+      .select('offer_reference,version,customer_name,customer_address,project_name,interested_unit,area_sqm,agreed_price,payment_arrangement,terms,issued_at,property_location,property_type,unit_count,payment_account,issuer_name,status,signer_name,customer_acknowledged_at,acceptance_method')
       .eq('id',recordId).eq('transaction_id',sale.id).not('issued_at','is',null).maybeSingle()
-    if (data) lines = [
-      ['Offer reference',data.offer_reference], ['Version',data.version], ['Issued',data.issued_at],
-      ['Customer',data.customer_name], ['Address',data.customer_address], ['Project',data.project_name],
-      ['Unit',data.interested_unit], ['Property size (sqm)',data.area_sqm], ['Agreed price (NGN)',data.agreed_price], ['Payment arrangement',data.payment_arrangement],
-      ['Property location',data.property_location],['Property type',data.property_type],['Number of units',data.unit_count],
-      ['Terms and conditions',data.terms],['Bank',data.payment_account?.bank_name],
-      ['Account name',data.payment_account?.account_name],['Account number',data.payment_account?.account_number],
-    ]
+    if (!data) throw createError({ statusCode:404,statusMessage:'Offer letter not found' })
+    const date = (value: string | null) => value
+      ? new Date(value).toLocaleDateString('en-NG',{year:'numeric',month:'short',day:'numeric',timeZone:'Africa/Lagos'}) : null
+    const company = data.issuer_name || 'Hall 7 Real Estate Company'
+    const logo = company === 'Hall 7 Real Estate Company'
+      ? await useStorage('assets:branding').getItemRaw<Uint8Array>('hall-7-logo.png') : undefined
+    const pdf = await renderApplicationLetter({
+      documentTitle:'OFFER LETTER', company, logo, project:data.project_name, reference:data.offer_reference,
+      status:String(data.status).replaceAll('_',' '),
+      opening:[
+        'Dear ' + data.customer_name + ',',
+        company + ' is pleased to offer you the property described below at the agreed price and on the payment plan shown in this letter.',
+      ],
+      columns:[
+        [
+          { title:'Purchaser and offer details',fields:[
+            ['Purchaser',data.customer_name],['Address',data.customer_address],['Date of issue',date(data.issued_at)],
+            ['Transaction reference',sale.reference_number],['Offer version',data.version],
+          ] },
+          { title:'Property details',fields:[
+            ['Development',data.project_name],['Location',data.property_location],['Property type',data.property_type],
+            ['Selected unit',data.interested_unit],['Property size (sqm)',data.area_sqm],['Number of units',data.unit_count],
+          ] },
+        ],[
+          { title:'Price and payment instructions',fields:[
+            ['Agreed price (NGN)',Number(data.agreed_price).toLocaleString('en-NG',{ minimumFractionDigits:2,maximumFractionDigits:2 })],
+            ['Payment plan',data.payment_arrangement],['Bank',data.payment_account?.bank_name],
+            ['Account name',data.payment_account?.account_name],['Account number',data.payment_account?.account_number],
+          ] },
+          { title:'Purchaser acceptance',fields:[
+            ['Signature / name',data.signer_name],['Date signed',data.status === 'customer_accepted' ? date(data.customer_acknowledged_at) : null],
+            ['Acceptance method',data.acceptance_method === 'customer_portal' ? 'Signed in client portal'
+              : data.acceptance_method === 'signed_copy' ? 'Signed paper copy' : null],
+          ] },
+        ],
+      ],
+      closing:[
+        data.terms,
+        'To accept, sign this offer in your Hall 7 client portal. Then follow the payment instructions for the accepted offer and upload your payment evidence in the portal.',
+      ],
+      footer:'Please quote the offer reference when contacting Hall 7 about this transaction.',
+    })
+    setHeader(event,'Content-Type','application/pdf')
+    setHeader(event,'Content-Disposition','attachment; filename="offer-' + recordId + '.pdf"')
+    return Buffer.from(pdf)
   } else if (kind === 'application') {
     if (!['customer','ia','admin_officer','legal_officer'].includes(ctx.role)) throw createError({ statusCode: 403 })
     const [application, prospect, project, advisor, payment] = await Promise.all([

@@ -778,6 +778,8 @@ export type Database = {
           created_at: string
           signed_offer_path: string | null
           acceptance_method: string | null
+          issuer_name: string | null
+          signer_name: string | null
           area_sqm: number | null
           property_location: string | null
           property_type: string | null
@@ -803,6 +805,8 @@ export type Database = {
           created_at?: string
           signed_offer_path?: string | null
           acceptance_method?: string | null
+          issuer_name?: string | null
+          signer_name?: string | null
           area_sqm?: number | null
           property_location?: string | null
           property_type?: string | null
@@ -828,6 +832,8 @@ export type Database = {
           created_at?: string
           signed_offer_path?: string | null
           acceptance_method?: string | null
+          issuer_name?: string | null
+          signer_name?: string | null
           area_sqm?: number | null
           property_location?: string | null
           property_type?: string | null

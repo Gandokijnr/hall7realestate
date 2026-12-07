@@ -12,6 +12,7 @@ const action = z.object({
   path: z.string().max(220).optional(), passportPath: z.string().max(220).optional(), terms: text(4000).optional(), title: text(150).optional(),
   amount: positiveNaira.optional(),
   clientEmail: z.email().max(254).optional(),
+  signerName: text(150).optional(),
   reference: text(120).optional(), paymentType: z.enum(['full','installment']).optional(),
   kyc: z.strictObject({
     dateOfBirth:z.union([z.iso.date(),z.literal('')]).optional(),
