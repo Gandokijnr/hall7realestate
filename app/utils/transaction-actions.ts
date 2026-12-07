@@ -81,9 +81,9 @@ export function transactionActions(data: TransactionDetail, role: RoleKey): Acti
       actions.push({ command:'offer_record_signature',label:'Record signed paper offer',recordId:offer.id,bucket:'signed-offer-letters' })
     }
     if (sale.stage === 'application' && (canSubmitKyc || (!application && sale.application_status === 'draft'))) {
-      actions.push({ command:'application_save_draft',label:'Save application draft',bucket:'application-documents' })
+      actions.push({ command:'application_save_draft',label:'Save application draft' })
     }
-    if (canSubmitKyc) actions.push({ command:'kyc_record',label:'Submit application from signed client copy',bucket:'application-documents' })
+    if (canSubmitKyc) actions.push({ command:'kyc_record',label:'Submit application from signed client copy' })
     if (sale.stage === 'sales_agreement' && (!agreement || ['draft','returned'].includes(agreement.status))) {
       actions.push({ command: 'agreement_submit', label: 'Complete and submit sales agreement form', comment: true })
     }
@@ -116,7 +116,7 @@ export function transactionActions(data: TransactionDetail, role: RoleKey): Acti
         { command:'customer_counteroffer_decline',label:'Decline counteroffer',concession:true,recordId:concession.counteroffer_token })
     }
     if (canSubmitKyc) {
-      actions.push({ command:'application_submit',label:'Submit application and KYC',bucket:'application-documents' })
+      actions.push({ command:'application_submit',label:'Submit application and KYC' })
     }
     if (sale.stage === 'offer_letter' && offer?.status === 'issued') {
       actions.push({ command: 'offer_accept', label: 'Accept offer letter', recordId: offer.id },

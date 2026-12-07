@@ -449,18 +449,20 @@ function label(value: string) {
               <label>{{ selected.command === 'kyc_record' ? 'Client name on the signed KYC' : 'Signature (full name)' }}
                 <input v-model="form.signature" required maxlength="150"></label>
             </div>
-            <label class="actions"><input v-model="form.declaration" type="checkbox" class="w-auto" required>
-              {{ selected.command === 'kyc_record' ? 'I transcribed these details from the signed client copy.' : 'I confirm that the information is accurate.' }}
-            </label>
             <label class="passport-photo">Passport photograph (JPG or PNG, up to 3 MB)
               <input :key="selection + '-passport'" type="file" accept="image/png,image/jpeg"
                 :required="!data.application?.hasPassport" @change="pickPassport">
             </label>
+            <label class="application-declaration">
+              <input v-model="form.declaration" type="checkbox" required>
+              <span><strong>Declaration</strong>
+                <span>{{ selected.command === 'kyc_record' ? 'I confirm that I entered these details from the signed client copy.' : 'I confirm that the information in this application is accurate.' }}</span>
+              </span>
+            </label>
           </template>
-          <label v-if="selected.bucket">
-            {{ ['application_submit','kyc_record'].includes(selected.command) ? 'Supporting KYC document' : 'Attachment' }} (up to 3 MB)
+          <label v-if="selected.bucket">Attachment (up to 3 MB)
             <input :key="selection" type="file" :accept="['investment-documents','signed-offer-letters'].includes(selected.bucket) ? 'application/pdf' : 'application/pdf,image/png,image/jpeg'"
-              :required="!['application_submit','kyc_record'].includes(selected.command) || !data.application?.hasFile" @change="pickFile">
+              required @change="pickFile">
           </label>
           <div><button class="button" :disabled="busy">{{ selected.label }}</button></div>
         </template>
@@ -477,7 +479,7 @@ function label(value: string) {
         </button>
       </div>
       <form v-if="advisorDraftOpen" class="stack" aria-label="Client application draft" @submit.prevent="submit">
-        <p>Enter the KYC details and attach any documents the client provided. The client can review and submit the saved application in their portal.</p>
+        <p>Enter the KYC details and attach the client’s passport photograph if available. The client can review and submit the draft in their portal.</p>
         <div class="cards">
           <label>Residential address <input ref="applicationAddress" v-model="form.address" maxlength="300"></label>
           <IdentificationTypeSelect v-model="form.idType" :saved-type="data.application?.id_type" />
@@ -491,10 +493,6 @@ function label(value: string) {
         <label class="passport-photo">Passport photograph (JPG or PNG, up to 3 MB)
           <input type="file" accept="image/png,image/jpeg" @change="pickPassport">
           <small v-if="data.application?.hasPassport">A photograph is already saved.</small>
-        </label>
-        <label>Supporting KYC document (up to 3 MB)
-          <input type="file" accept="application/pdf,image/png,image/jpeg" @change="pickFile">
-          <small v-if="data.application?.hasFile">A supporting document is already saved.</small>
         </label>
         <div class="actions">
           <button class="button" :disabled="busy">Save application draft</button>
@@ -637,6 +635,10 @@ function label(value: string) {
 .transaction-steps li[aria-current] { background:#175642; color:#fff; }
 section[id] { scroll-margin-top:5rem; }
 .passport-photo { width:min(100%,24rem); padding:.9rem; border:1px dashed var(--line-strong); border-radius:.5rem; }
+.application-declaration { display:grid; grid-template-columns:1.15rem minmax(0,1fr); align-items:start; gap:.75rem; padding:1rem; background:var(--paper); border:1px solid var(--line); border-radius:.6rem; cursor:pointer; }
+.application-declaration input { width:1.15rem; height:1.15rem; margin:.17rem 0 0; padding:0; accent-color:var(--brand); }
+.application-declaration > span { display:grid; gap:.2rem; }
+.application-declaration > span > span { color:var(--ink-muted,var(--ink)); font-weight:400; }
 .activity-scroll { max-height:min(22rem,50vh); overflow:auto; padding-inline-end:.75rem; overflow-wrap:anywhere; }
 .activity-scroll:focus-visible { outline:2px solid var(--brand); outline-offset:3px; }
 .application-preview { position:fixed; inset:0; margin:auto; padding:1rem; width:min(68rem,96vw); max-height:95dvh; background:white; color:var(--ink); border:1px solid var(--line); border-radius:.75rem; }
