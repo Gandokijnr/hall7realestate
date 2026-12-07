@@ -1,4 +1,5 @@
 import type { RoleKey } from './roles'
+import { directorApprovalStatuses } from '~~/shared/concession-stages'
 
 export interface TransactionDetail {
   sale: {
@@ -86,7 +87,7 @@ export function transactionActions(data: TransactionDetail, role: RoleKey): Acti
   }
   if (role === 'director' && sale.stage === 'concession') {
     const status = concession?.status ?? ''
-    if (['submitted_to_hod','under_hod_review','pending_director_approval','counteroffer_proposed','returned_for_clarification'].includes(status)) {
+    if (directorApprovalStatuses.has(status)) {
       actions.push({ command:'director_approve',label:'Give final price approval',concession:true,comment:true })
     }
     if (['pending_director_approval','counteroffer_proposed'].includes(status)) {

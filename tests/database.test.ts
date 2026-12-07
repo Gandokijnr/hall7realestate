@@ -256,8 +256,28 @@ test('the same concession stays open through revised offers and approval only ad
   await change('director','director_approve',{ amount:85 })
   expect(await state()).toMatchObject({ stage:'concession',concession_status:'awaiting_customer_acceptance',final_price:null })
   await expect(change('customer','customer_accept',{ amount:80 })).rejects.toThrow('The approved price has changed')
-  await change('customer','customer_accept',{ amount:85 })
+  await expect(change('ia','director_approve',{ amount:85,clientAgreed:true })).rejects.toThrow()
+  await expect(change('director','director_approve',{ amount:83,clientAgreed:true })).rejects.toThrow('The price has changed')
+  await change('director','director_approve',{ amount:85,clientAgreed:true })
+  await change('director','director_approve',{ amount:85,clientAgreed:true })
   expect(await state()).toMatchObject({ stage:'application',concession_status:'customer_accepted',final_price:'85.00' })
+  await execute('ia','SELECT erp_sales_action($1,$2,$3)',[target,'application_open',{}])
+  expect((await db.query('SELECT email,agreed_price FROM application_forms WHERE transaction_id=$1',[target])).rows)
+    .toEqual([{ email:'customer@test.invalid',agreed_price:'85.00' }])
+  expect((await execute('customer','SELECT id FROM property_transactions WHERE id=$1',[target])).rows)
+    .toEqual([{ id:target }])
+})
+
+test('the Director can approve an agreed price and open the Application stage in one action', async () => {
+  const { rows } = await execute('ia','SELECT erp_register_portal_prospect($1) AS result',[{
+    projectId:project, fullName:'Customer Example', email:'customer@test.invalid', phone:'08011112222',
+    propertyType:'Land', leadSource:'Call',
+  }])
+  const target = (rows[0] as { result:{ transaction:{ id:string } } }).result.transaction.id
+  await execute('ia','SELECT erp_concession($1,$2,$3)',[target,'submit',{ amount:82,reason:'Client agreed on the phone' }])
+  await execute('director','SELECT erp_concession($1,$2,$3)',[target,'director_approve',{ amount:82,clientAgreed:true }])
+  expect((await execute('customer','SELECT stage,final_price FROM property_transactions WHERE id=$1',[target])).rows)
+    .toEqual([{ stage:'application',final_price:'82.00' }])
 })
 
 test('requires a reviewed application before the IA issues the offer and activates the client account after payment', async () => {

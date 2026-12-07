@@ -205,21 +205,29 @@ test('Administration sees a new prospect alert at the top of its workspace', asy
   await expect(registrations.getByRole('link',{ name:'Open prospect' })).toHaveAttribute('href',/\/transactions\//)
 })
 
-test('the Director can issue a counteroffer and the client sees the response controls', async ({ page,baseURL }) => {
+test('the Director can counter, approve the agreed price, and hand off the application to the IA', async ({ page,baseURL }) => {
   const id = '00000000-0000-4000-8000-000000000111'
   let status = 'pending_director_approval'
   let message = ''
   let amount = 0
+  let stage = 'concession'
   await page.route(url => url.pathname === '/api/concessions/' + id + '/action',async route => {
     const body = route.request().postDataJSON()
-    status = 'counteroffer_proposed'
-    message = body.comment
-    amount = Number(body.amount)
+    if (body.action === 'director_counteroffer') {
+      status = 'counteroffer_proposed'
+      message = body.comment
+      amount = Number(body.amount)
+    } else {
+      status = 'customer_accepted'
+      stage = 'application'
+    }
     await route.fulfill({ json:{ ok:true } })
   })
   await page.route(url => url.pathname === '/api/transactions/' + id,route => route.fulfill({ json:{
-    sale:{ id,reference_number:'TRX-2026-01',stage:'concession',standard_price:100000,final_price:null,
+    sale:{ id,reference_number:'TRX-2026-01',stage,standard_price:100000,
+      final_price:stage === 'application' ? amount : null,application_status:stage === 'application' ? 'draft' : null,
       property_projects:{ name:'Oak Court',location:'Abuja' } },
+    identity:{ full_name:'Tobi Lawal',email:'tobi@example.test' },
     concession:{ status,approved_amount:null,proposed_amount:70000,
       ...(status === 'counteroffer_proposed' ? { counteroffer_amount:amount,counteroffer_message:message,
         counteroffer_token:'00000000-0000-4000-8000-000000000112' } : {}) },
@@ -229,7 +237,8 @@ test('the Director can issue a counteroffer and the client sees the response con
   status = 'submitted_to_hod'
   await page.goto('/transactions/' + id)
   await expect(page.getByText(/The HOD must forward this concession before you can send a counteroffer/)).toBeVisible()
-  await expect(page.getByRole('option',{ name:'Give final price approval' })).toHaveCount(1)
+  const approval = page.getByRole('button',{ name:'Approve price and move to application' })
+  await expect(approval).toBeVisible()
   await expect(page.getByRole('button',{ name:'Counter concession',exact:true })).toHaveCount(0)
   status = 'pending_director_approval'
   await page.route(url => url.pathname === '/api/workspace',route => {
@@ -243,6 +252,7 @@ test('the Director can issue a counteroffer and the client sees the response con
   })
   await page.goto('/dashboard/management')
   await page.getByRole('button',{ name:'Find concessions to counter' }).click()
+  await expect(page.getByRole('link',{ name:'Approve price',exact:true })).toBeVisible()
   await page.getByRole('link',{ name:'Counter concession',exact:true }).click()
   const counter = page.getByRole('button',{ name:'Counter concession',exact:true })
   const form = page.getByRole('form',{ name:'Counter concession' })
@@ -258,7 +268,7 @@ test('the Director can issue a counteroffer and the client sees the response con
   await form.getByRole('button',{ name:'Send counteroffer to client' }).click()
   expect((await sent).postDataJSON()).toMatchObject({ action:'director_counteroffer',amount:'85000.00' })
   await expect(page.getByText('Hall 7 can offer ₦85,000.')).toBeVisible()
-  await page.getByRole('combobox',{ name:'Action' }).selectOption({ label:'Give final price approval' })
+  await expect(approval).toBeVisible()
   await expect(page.getByText('Price for approval')).toContainText('₦85,000.00')
 
   for (const role of ['hod','ia'] as const) {
@@ -266,7 +276,7 @@ test('the Director can issue a counteroffer and the client sees the response con
     await page.goto('/transactions/' + id)
     await expect(page.getByText('Hall 7 can offer ₦85,000.')).toBeVisible()
     await expect(counter).toHaveCount(0)
-    await expect(page.getByRole('option',{ name:'Give final price approval' })).toHaveCount(0)
+    await expect(approval).toHaveCount(0)
   }
   await signInFixture(page,baseURL!,'customer')
   await page.goto('/transactions/' + id)
@@ -274,4 +284,16 @@ test('the Director can issue a counteroffer and the client sees the response con
   const response = page.getByRole('combobox',{ name:'Action' })
   await response.selectOption({ label:'Accept counteroffer' })
   await response.selectOption({ label:'Decline counteroffer' })
+  await signInFixture(page,baseURL!,'director')
+  await page.goto('/transactions/' + id + '?action=approve')
+  await expect(approval).toBeFocused()
+  const approved = page.waitForRequest(request => request.method() === 'POST'
+    && new URL(request.url()).pathname === '/api/concessions/' + id + '/action')
+  page.once('dialog',dialog => dialog.accept())
+  await approval.click()
+  expect((await approved).postDataJSON()).toMatchObject({ action:'director_approve',amount:'85000',clientAgreed:true })
+  await expect(page.getByText('Current stage')).toContainText('Application')
+  await signInFixture(page,baseURL!,'ia')
+  await page.goto('/transactions/' + id)
+  await expect(page.getByRole('button',{ name:'Send application form',exact:true })).toBeVisible()
 })

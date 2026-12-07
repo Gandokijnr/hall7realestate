@@ -27,18 +27,24 @@ const { data, status, error, refresh } = await useLazyAsyncData(endpoint + '-' +
   () => request<TransactionDetail>(endpoint), { server: false })
 const choices = computed(() => data.value ? transactionActions(data.value, auth.role) : [])
 const counterofferAction = computed(() => choices.value.find(action => action.command === 'director_counteroffer'))
-const otherActions = computed(() => choices.value.filter(action => action.command !== 'director_counteroffer'))
+const directorApproval = computed(() => choices.value.find(action => action.command === 'director_approve'))
+const applicationHandoff = computed(() => data.value?.identity?.email
+  ? choices.value.find(action => action.command === 'application_open') : undefined)
+const otherActions = computed(() => choices.value.filter(action =>
+  !['director_counteroffer','director_approve'].includes(action.command) && action !== applicationHandoff.value))
 const selection = ref('')
 const selected = computed(() => choices.value.find(action => (action.recordId ?? '') + action.command === selection.value))
 const counterofferOpen = computed(() => selected.value?.command === 'director_counteroffer')
 const approvalPrice = computed(() => {
   const item = data.value?.concession
+  if (item?.status === 'awaiting_customer_acceptance') return item.approved_amount
   return item?.status === 'counteroffer_proposed' || item?.counteroffer_reply === 'accepted'
     ? item.counteroffer_amount ?? item.proposed_amount
     : item?.proposed_amount
 })
 const counterofferForm = ref<HTMLFormElement>()
 const counterofferButton = ref<HTMLButtonElement>()
+const approvalButton = ref<HTMLButtonElement>()
 const feedback = ref('')
 const busy = ref(false)
 const attaching = ref<File>()
@@ -92,6 +98,9 @@ if (route.query.action === 'counteroffer') {
     void openCounteroffer()
   }, { flush: 'post' })
 }
+if (route.query.action === 'approve') {
+  watch(approvalButton, button => button?.focus(), { flush: 'post', once: true })
+}
 
 function pickFile(event: Event) {
   attaching.value = (event.target as HTMLInputElement).files?.[0]
@@ -114,11 +123,18 @@ async function uploadAttachment(file:File,bucket:string) {
 }
 
 async function submit() {
-  const action = selected.value
+  await submitAction(selected.value)
+}
+
+async function submitAction(action: typeof selected.value, clientAgreed = false) {
   if (!action || busy.value) return
   const price = action.command === 'director_approve' ? approvalPrice.value
     : ['customer_accept','customer_decline'].includes(action.command) ? data.value?.concession?.approved_amount : undefined
-  if (!window.confirm(action.label + (price == null ? '' : ' of ' + formatNaira(price)) + '?')) return
+  if (clientAgreed && price == null) return
+  const confirmation = clientAgreed
+    ? 'Approve ' + formatNaira(price) + ' and move to Application? Confirm that the client has agreed to this price.'
+    : action.label + (price == null ? '' : ' of ' + formatNaira(price)) + '?'
+  if (!window.confirm(confirmation)) return
   busy.value = true
   feedback.value = ''
   try {
@@ -140,7 +156,7 @@ async function submit() {
       } })
     } else if (action.concession) {
       await request('/api/concessions/' + data.value?.sale.id + '/action', {
-        method: 'POST', body: { ...body, action: action.command },
+        method: 'POST', body: { ...body, action: action.command, clientAgreed: clientAgreed || undefined },
       })
     } else {
       await request(endpoint + '/action', { method: 'POST', body: { ...body, command: action.command } })
@@ -209,9 +225,9 @@ function label(value: string) {
       <h1>{{ data.sale.property_projects?.name || 'Property transaction' }}</h1>
       <p>{{ [data.sale.property_projects?.location, data.prospect?.interested_unit, data.prospect?.area_sqm && data.prospect.area_sqm + ' m²'].filter(Boolean).join(' · ') }}</p>
       <p class="transaction-stage">Current stage <strong>{{ saleStages[data.sale.stage as keyof typeof saleStages] || label(data.sale.stage) }}</strong></p>
-      <nav v-if="otherActions.length || counterofferAction || data.application || data.offer || data.payments.length || data.agreement || data.documents.length" class="actions" aria-label="Transaction sections">
+      <nav v-if="otherActions.length || counterofferAction || directorApproval || data.application || data.offer || data.payments.length || data.agreement || data.documents.length" class="actions" aria-label="Transaction sections">
         <a v-if="otherActions.length && !counterofferOpen" href="#transaction-actions">Available actions</a>
-        <a v-if="counterofferAction" href="#transaction-concession">Concession decision</a>
+        <a v-if="counterofferAction || directorApproval" href="#transaction-concession">Concession decision</a>
         <a v-if="data.application" href="#client-kyc">Application and KYC</a>
         <a v-if="data.offer" href="#client-offer">Offer letter</a>
         <a v-if="data.payments.length" href="#client-payments">Payments and receipts</a>
@@ -227,6 +243,11 @@ function label(value: string) {
         </ol>
       </details>
     </header>
+    <section v-if="applicationHandoff" class="panel stack" aria-label="Send application">
+      <h2>Next step · Application</h2>
+      <p>Send the form to the client’s portal so they can complete their details and upload their documents.</p>
+      <div><button type="button" class="button" :disabled="busy" @click="submitAction(applicationHandoff)">Send application form</button></div>
+    </section>
     <section v-if="auth.role === 'ia' && data.sale.advisor_id === auth.profile?.id && data.identity?.email" class="panel stack" aria-label="Client portal access">
       <p v-if="portalDelivery === 'sent'" role="status">A portal setup link was sent to {{ data.identity.email }}.</p>
       <p v-else-if="portalDelivery === 'existing'" role="status">The client can use their existing portal login.</p>
@@ -272,8 +293,13 @@ function label(value: string) {
         <p v-if="auth.role === 'director' && ['submitted_to_hod', 'under_hod_review'].includes(data.concession.status)">
           You can approve the proposed price now. The HOD must forward this concession before you can send a counteroffer.
         </p>
-        <div v-if="counterofferAction && !counterofferOpen">
-          <button ref="counterofferButton" class="button" type="button" :disabled="busy" @click="openCounteroffer">
+        <p v-if="directorApproval && approvalPrice != null && !counterofferOpen">
+          Price for approval <strong>{{ formatNaira(approvalPrice) }}</strong>
+        </p>
+        <div v-if="(counterofferAction || directorApproval) && !counterofferOpen" class="actions">
+          <button v-if="directorApproval && approvalPrice != null" ref="approvalButton" type="button" class="button" :disabled="busy"
+            @click="submitAction(directorApproval, true)">Approve price and move to application</button>
+          <button v-if="counterofferAction" ref="counterofferButton" class="button" type="button" :disabled="busy" @click="openCounteroffer">
             Counter concession
           </button>
         </div>
@@ -308,9 +334,6 @@ function label(value: string) {
             :value="(action.recordId ?? '') + action.command">{{ action.label }}</option>
         </select></label>
         <template v-if="selected">
-          <p v-if="selected.command === 'director_approve' && approvalPrice != null">
-            Price for approval <strong>{{ formatNaira(approvalPrice) }}</strong>
-          </p>
           <label v-if="selected.amount">Amount (₦) <NairaInput :key="selection" v-model="form.amount" required /></label>
           <label v-if="selected.reason">Reason <textarea v-model="form.reason" maxlength="2000" required /></label>
           <label v-if="selected.comment">{{ selected.command === 'application_return' ? 'Correction request for the customer'

@@ -7,6 +7,7 @@ const schema = z.object({
     'customer_accept', 'customer_decline', 'resubmit']),
   recordId: z.uuid().optional(),
   amount: positiveNaira.optional(),
+  clientAgreed: z.boolean().optional(),
   comment: z.string().max(2000).optional(),
   reason: z.string().trim().min(1).max(2000).optional(),
 })

@@ -2,6 +2,7 @@
 import { formatDate, formatNaira } from '~/utils/roles'
 import { workspaceOverview } from '~/utils/workspace-overview'
 import { saleStages as stages } from '~~/shared/sale-stages'
+import { directorApprovalStatuses } from '~~/shared/concession-stages'
 
 const props = defineProps<{ title: string }>()
 const NuxtLink = resolveComponent('NuxtLink')
@@ -223,6 +224,10 @@ function filter() {
             <td><span class="stage-pill">{{ stages[sale.stage] }}</span></td><td class="record-price">{{ formatNaira(sale.final_price ?? sale.standard_price) }}</td>
             <td class="record-date">{{ formatDate(sale.created_at) }}</td>
             <td v-if="auth.role === 'director'" class="record-action">
+              <NuxtLink v-if="sale.stage === 'concession' && directorApprovalStatuses.has(sale.concession_status ?? '')"
+                :to="{ path: '/transactions/' + sale.id, query: { action: 'approve' } }" class="button">
+                Approve price
+              </NuxtLink>
               <NuxtLink v-if="canCounteroffer(sale)" :to="{ path: '/transactions/' + sale.id, query: { action: 'counteroffer' } }" class="button">
                 Counter concession
               </NuxtLink>
