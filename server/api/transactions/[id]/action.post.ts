@@ -13,6 +13,12 @@ const action = z.object({
   amount: positiveNaira.optional(),
   clientEmail: z.email().max(254).optional(),
   reference: text(120).optional(), paymentType: z.enum(['full','installment']).optional(),
+  kyc: z.strictObject({
+    dateOfBirth:z.union([z.iso.date(),z.literal('')]).optional(),
+    nationality:z.string().trim().max(150).optional(), occupation:z.string().trim().max(150).optional(),
+    employer:z.string().trim().max(150).optional(), city:z.string().trim().max(150).optional(),
+    state:z.string().trim().max(150).optional(), lga:z.string().trim().max(150).optional(),
+  }).optional(),
   applicationDraft: z.object({
     address: z.string().trim().max(300), idType: z.string().trim().max(80), idNumber: z.string().trim().max(100),
     kinName: z.string().trim().max(150), kinPhone: z.string().trim().max(30), kinRelationship: z.string().trim().max(100),
@@ -33,12 +39,13 @@ export default defineEventHandler(async (event) => {
   if (command === 'application_save_draft' && !applicationDraft) {
     throw createError({ statusCode: 400, statusMessage: 'Application details are required' })
   }
-  const { data, error } = command === 'application_save_draft'
-    ? await client.rpc('erp_save_application_draft', { target: sale.id, payload: applicationDraft })
+  const saveKyc = command === 'application_save_draft' || (['application_submit','kyc_record'].includes(command) && payload.kyc)
+  const { data, error } = saveKyc
+    ? await client.rpc('erp_save_application_kyc', { target:sale.id, command, payload:{ ...payload, applicationDraft } })
     : await client.rpc('erp_sales_action', { target: sale.id, command, payload })
-  if (error) throw createError({ statusCode: error.code === '42501' ? 403 : 409,
+  if (error) throw createError({ statusCode: error.code === '42501' ? 403 : error.code === '22023' ? 400 : 409,
     statusMessage:'Action rejected for this transaction',
-    data:error.code === 'P0001' ? { detail:command === 'record_approved_price_acceptance'
+    data:['P0001','22023'].includes(error.code) ? { detail:command === 'record_approved_price_acceptance'
       ? 'Check that the price has final approval and record how the client accepted it.'
       : error.message } : undefined })
   return { ok: true, ...data }

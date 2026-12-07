@@ -14,7 +14,7 @@ export default defineEventHandler(async (event) => {
     admin.from('concession_requests').select(customer ? 'id,status,approved_amount,counteroffer_amount,counteroffer_token,counteroffer_reply,counteroffer_message' :
       'id,status,approved_amount,proposed_amount,counteroffer_amount,counteroffer_token,counteroffer_reply,counteroffer_message,reason,hod_remarks,discount_amount,discount_percent')
       .eq('transaction_id', sale.id).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle(),
-    admin.from('application_forms').select('id,status,full_name,email,phone,address,id_type,id_number,next_of_kin_name,next_of_kin_phone,next_of_kin_relationship,payment_arrangement,signature_name,declaration_accepted,supporting_path,passport_path,customer_correction')
+    admin.from('application_forms').select('id,status,full_name,email,phone,address,id_type,id_number,next_of_kin_name,next_of_kin_phone,next_of_kin_relationship,payment_arrangement,signature_name,declaration_accepted,supporting_path,passport_path,customer_correction,kyc_details')
       .eq('transaction_id', sale.id).maybeSingle(),
     admin.from('offer_letters').select('id,offer_reference,version,customer_name,customer_address,project_name,interested_unit,area_sqm,agreed_price,payment_arrangement,terms,status,issued_at,acceptance_method,signed_offer_path,property_type,property_location,unit_count,payment_account')
       .eq('transaction_id', sale.id).order('version', { ascending: false }).limit(1).maybeSingle(),
@@ -68,6 +68,7 @@ export default defineEventHandler(async (event) => {
         id_type: applicationData.id_type, id_number: applicationData.id_number,
         next_of_kin_name: applicationData.next_of_kin_name, next_of_kin_phone: applicationData.next_of_kin_phone,
         next_of_kin_relationship: applicationData.next_of_kin_relationship, payment_arrangement: applicationData.payment_arrangement,
+        kyc_details: applicationData.kyc_details,
         signature_name: applicationData.signature_name, hasFile: !!applicationData.supporting_path, hasPassport: !!applicationData.passport_path,
       } : {}),
     } : null,

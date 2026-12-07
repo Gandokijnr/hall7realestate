@@ -281,6 +281,24 @@ test('the Director can approve an agreed price and open the Application stage in
   await execute('director','SELECT erp_concession($1,$2,$3)',[target,'director_approve',{ amount:82,clientAgreed:true }])
   expect((await execute('customer','SELECT stage,final_price FROM property_transactions WHERE id=$1',[target])).rows)
     .toEqual([{ stage:'application',final_price:'82.00' }])
+  const details = { address:'Abuja',idType:'National ID card',idNumber:'TEST',kinName:'Example Contact',
+    kinPhone:'08011112222',kinRelationship:'Sibling',arrangement:'6 months' }
+  const path = target+'/'+ids.ia+'/support.pdf'
+  const passportPath = target+'/'+ids.ia+'/photo.jpg'
+  await db.query("INSERT INTO storage.objects VALUES('application-documents',$1),('application-documents',$2)",[path,passportPath])
+  const save = (actor:string,attachments:object) => execute(actor,'SELECT erp_save_application_kyc($1,$2,$3)',[
+    target,'application_save_draft',{ applicationDraft:details,kyc:{ nationality:'Nigerian' },...attachments },
+  ])
+  await expect(save('another',{ path,passportPath })).rejects.toThrow('Only the assigned advisor')
+  await expect(save('ia',{ path:target+'/'+ids.customer+'/missing.pdf',passportPath })).rejects.toThrow('Invalid KYC attachment')
+  await save('ia',{ path,passportPath })
+  expect((await db.query('SELECT status,passport_path,supporting_path,signature_name FROM application_forms WHERE transaction_id=$1',[target])).rows)
+    .toEqual([{ status:'draft',passport_path:passportPath,supporting_path:path,signature_name:null }])
+  await execute('customer','SELECT erp_save_application_kyc($1,$2,$3)',[target,'application_submit',{
+    application:{ ...details,declaration:true,signature:'Customer Example' },kyc:{ nationality:'Nigerian' },
+  }])
+  expect((await db.query('SELECT status,submitted_by FROM application_forms WHERE transaction_id=$1',[target])).rows)
+    .toEqual([{ status:'submitted',submitted_by:ids.customer }])
 })
 
 test('requires a reviewed application before the IA issues the offer and activates the client account after payment', async () => {
@@ -300,17 +318,26 @@ test('requires a reviewed application before the IA issues the offer and activat
   for (const role of ['another','customer','admin_officer']) {
     await expect(execute(role,'SELECT erp_save_application_draft($1,$2)',[sale,draft])).rejects.toThrow()
   }
-  await execute('ia','SELECT erp_save_application_draft($1,$2)',[sale,{ ...draft,idNumber:'' }])
+  const kyc = { dateOfBirth:'1990-01-01', nationality:'Nigerian', occupation:'Engineer', city:'Ibadan' }
+  await execute('ia','SELECT erp_save_application_kyc($1,$2,$3)',
+    [sale,'application_save_draft',{ applicationDraft:{ ...draft,idNumber:'' },kyc }])
   expect((await db.query(
     'SELECT address,id_number,declaration_accepted,signature_name,status FROM application_forms WHERE transaction_id=$1',[sale])).rows)
     .toEqual([{ address:'Ibadan',id_number:null,declaration_accepted:false,signature_name:null,status:'draft' }])
+  expect((await db.query('SELECT kyc_details FROM application_forms WHERE transaction_id=$1',[sale])).rows)
+    .toEqual([{ kyc_details:kyc }])
   const application = { address:'Ibadan',idType:'Passport',idNumber:'TEST',kinName:'Test Person',kinPhone:'08033334444',
     kinRelationship:'Sibling',signature:'Customer Example',declaration:true }
   await expect(action('customer','application_submit',{ application })).rejects.toThrow('Attach the passport and KYC as separate files')
   const kycPath = sale+'/'+ids.customer+'/kyc.pdf'
-  const passportPath = sale+'/'+ids.customer+'/passport.pdf'
+  const passportPath = sale+'/'+ids.customer+'/passport.jpg'
   await db.query("INSERT INTO storage.objects VALUES('application-documents',$1),('application-documents',$2)",[kycPath,passportPath])
-  await action('customer','application_submit',{ application,path:kycPath,passportPath })
+  await expect(execute('customer','SELECT erp_save_application_kyc($1,$2,$3)',[sale,'application_submit',{
+    application,path:kycPath,passportPath:kycPath,kyc,
+  }])).rejects.toThrow('Choose a JPG or PNG passport photograph')
+  await execute('customer','SELECT erp_save_application_kyc($1,$2,$3)',[sale,'application_submit',{
+    application,path:kycPath,passportPath,kyc,
+  }])
   await expect(execute('ia','SELECT erp_save_application_draft($1,$2)',[sale,draft])).rejects.toThrow('must be open for editing')
   await expect(action('ia','offer_issue',{ terms:'Test terms' })).rejects.toThrow()
   await action('admin_officer','application_review')

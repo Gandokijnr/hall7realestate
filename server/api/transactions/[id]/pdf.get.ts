@@ -1,5 +1,7 @@
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
 import { companyName } from '~~/shared/branding'
+import type { ApplicationKyc } from '~~/shared/application-kyc'
+import { renderApplicationLetter } from '../../../utils/application-letter'
 import { z } from 'zod'
 
 const inputSchema = z.object({ kind: z.enum(['application','offer','agreement','receipt']), recordId: z.uuid() })
@@ -25,16 +27,80 @@ export default defineEventHandler(async (event) => {
     ]
   } else if (kind === 'application') {
     if (!['customer','ia','admin_officer','legal_officer'].includes(ctx.role)) throw createError({ statusCode: 403 })
-    const { data } = await admin.from('application_forms')
-      .select('full_name,email,phone,address,id_type,id_number,next_of_kin_name,next_of_kin_phone,next_of_kin_relationship,agreed_price,payment_arrangement,signature_name,status')
-      .eq('id',recordId).eq('transaction_id',sale.id).neq('status','draft').maybeSingle()
-    if (data) lines = [
-      ['Customer',data.full_name],['Email',data.email],['Phone',data.phone],['Address',data.address],
-      ['Identification type',data.id_type],['Identification number',data.id_number],['Next of kin',data.next_of_kin_name],
-      ['Next of kin phone',data.next_of_kin_phone],['Relationship',data.next_of_kin_relationship],
-      ['Agreed price (NGN)',data.agreed_price],['Payment arrangement',data.payment_arrangement],['Acknowledged by',data.signature_name],
-      ['Status',data.status],
-    ]
+    const [application, prospect, project, advisor, payment] = await Promise.all([
+      admin.from('application_forms')
+        .select('full_name,email,phone,address,id_type,id_number,next_of_kin_name,next_of_kin_phone,next_of_kin_relationship,agreed_price,payment_arrangement,signature_name,status,kyc_details,passport_path')
+        .eq('id',recordId).eq('transaction_id',sale.id).maybeSingle(),
+      admin.from('prospects').select('property_type,interested_unit,area_sqm,lead_source').eq('id',sale.prospect_id).maybeSingle(),
+      admin.from('property_projects').select('name,location,company_code').eq('id',sale.project_id).maybeSingle(),
+      admin.from('profiles').select('first_name,last_name').eq('id',sale.advisor_id).maybeSingle(),
+      admin.from('payments').select('payment_receipts(receipt_number)').eq('transaction_id',sale.id).eq('status','verified')
+        .order('verified_at',{ ascending:false }).limit(1).maybeSingle(),
+    ])
+    if ([application,prospect,project,advisor,payment].some(result => result.error)) {
+      throw createError({ statusCode:500,statusMessage:'Application preview could not be prepared' })
+    }
+    const data = application.data
+    if (!data || !project.data) throw createError({ statusCode:404,statusMessage:'Application or project not found' })
+    const kyc = (data.kyc_details ?? {}) as ApplicationKyc
+    const photoFormat = /\.(jpg|png)$/i.exec(data.passport_path ?? '')?.[1]?.toLowerCase()
+    const photoFile = data.passport_path && photoFormat
+      ? await admin.storage.from('application-documents').download(data.passport_path) : undefined
+    const photo = photoFile?.data && (photoFormat === 'jpg' || photoFormat === 'png')
+      ? { bytes:new Uint8Array(await photoFile.data.arrayBuffer()),format:photoFormat } as const : undefined
+    const receipts = payment.data?.payment_receipts
+    const receiptNumber = (Array.isArray(receipts) ? receipts[0] : receipts)?.receipt_number
+    const subsidiary = project.data?.company_code === 'step_1'
+    const company = subsidiary ? 'Step 1 Projects Development Limited' : 'Hall 7 Real Estate Company'
+    const logo = subsidiary ? undefined : await useStorage('assets:branding').getItemRaw<Uint8Array>('hall-7-logo.png')
+    const pdf = await renderApplicationLetter({
+      company, project:project.data.name, reference:sale.reference_number,
+      status:data.status, photo, logo,
+      columns:[
+        [
+          { title:'Client details',fields:[
+            ['Full name',data.full_name],['Name for legal documents',null],['Date of birth',kyc.dateOfBirth],
+            ['Gender',null],['Nationality',kyc.nationality],['Residential address',data.address],
+            ['City, state and LGA',[kyc.city,kyc.state,kyc.lga].filter(Boolean).join(', ')],
+            ['Telephone and email',[data.phone,data.email].filter(Boolean).join(' / ')],
+            ['Identification',[data.id_type,data.id_number].filter(Boolean).join(' / ')],
+          ] },
+          { title:'Next of kin',fields:[
+            ['Full name',data.next_of_kin_name],['Relationship',data.next_of_kin_relationship],
+            ['Residential address',null],['Telephone',data.next_of_kin_phone],
+          ] },
+          { title:'Employment details',fields:[
+            ['Occupation and employer',[kyc.occupation,kyc.employer].filter(Boolean).join(' / ')],
+            ['Employer address',null],['Employer telephone',null],
+          ] },
+        ],[
+          { title:'Property details',fields:[
+            ['Development',project.data.name],
+            ['Location',project.data.location],
+            ['Selected property type',prospect.data?.property_type],
+            ['Interested unit',prospect.data?.interested_unit],
+            ['Number of units',null],
+            ['Property size (sqm)',prospect.data?.area_sqm],
+          ] },
+          { title:'Payment details',fields:[
+            ['Agreed price (NGN)',Number(data.agreed_price).toLocaleString('en-NG',{ minimumFractionDigits:2,maximumFractionDigits:2 })],
+            ['Payment plan',data.payment_arrangement],['Payment method',null],
+            ['How the client heard about the project',ctx.role === 'customer' ? null : prospect.data?.lead_source],
+          ] },
+          { title:'Acknowledgements',fields:[
+            ['Purchaser acknowledgement',data.signature_name],['Purchaser date',null],
+            ['Investment Advisor',[advisor.data?.first_name,advisor.data?.last_name].filter(Boolean).join(' ')],
+            ['Advisor signature and date',null],
+          ] },
+          { title:'Office use only',fields:[
+            ['Transaction reference',sale.reference_number],['Agent number',null],['Receipt number',receiptNumber],
+          ] },
+        ],
+      ],
+    })
+    setHeader(event,'Content-Type','application/pdf')
+    setHeader(event,'Content-Disposition','attachment; filename="application-' + recordId + '.pdf"')
+    return Buffer.from(pdf)
   } else if (kind === 'agreement') {
     const { data } = await admin.from('sales_agreements').select('id,status,version').eq('id',recordId).eq('transaction_id',sale.id).maybeSingle()
     if (data && (ctx.role !== 'customer' || data.status === 'internally_complete')) {

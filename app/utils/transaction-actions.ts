@@ -1,4 +1,5 @@
 import type { RoleKey } from './roles'
+import type { ApplicationKyc } from '~~/shared/application-kyc'
 import { directorApprovalStatuses } from '~~/shared/concession-stages'
 
 export interface TransactionDetail {
@@ -8,7 +9,7 @@ export interface TransactionDetail {
     property_projects: { name: string; location: string } | null
   }
   prospect: { interested_unit:string | null; area_sqm:number | null; property_type:string | null;
-    lead_source?:string; proposed_amount?:number } | null
+    lead_source?:string; proposed_amount?:number; payment_arrangement?:string | null } | null
   identity: { full_name:string; phone:string; email:string | null } | null
   advisor: { first_name: string; last_name: string; email: string; phone: string | null } | null
   concession: { status:string; approved_amount:number | null; proposed_amount?:number; counteroffer_amount?:number
@@ -18,6 +19,7 @@ export interface TransactionDetail {
     next_of_kin_name: string; next_of_kin_phone: string; next_of_kin_relationship: string; signature_name: string
     payment_arrangement: string; hasFile: boolean; hasPassport:boolean
     customer_correction?: string
+    kyc_details?: ApplicationKyc
   } | null
   offer: {
     id: string; status: string; issued_at: string; offer_reference: string; version: number; customer_name: string
@@ -76,7 +78,9 @@ export function transactionActions(data: TransactionDetail, role: RoleKey): Acti
     if (sale.stage === 'offer_letter' && offer?.status === 'issued') {
       actions.push({ command:'offer_record_signature',label:'Record signed paper offer',recordId:offer.id,bucket:'signed-offer-letters' })
     }
-    if (canSubmitKyc && sale.stage === 'application') actions.push({ command:'application_save_draft',label:'Save application draft' })
+    if (sale.stage === 'application' && (canSubmitKyc || (!application && sale.application_status === 'draft'))) {
+      actions.push({ command:'application_save_draft',label:'Save application draft',bucket:'application-documents' })
+    }
     if (canSubmitKyc) actions.push({ command:'kyc_record',label:'Submit application from signed client copy',bucket:'application-documents' })
     if (sale.stage === 'sales_agreement' && (!agreement || ['draft','returned'].includes(agreement.status))) {
       actions.push({ command: 'agreement_submit', label: 'Complete and submit sales agreement form', comment: true })

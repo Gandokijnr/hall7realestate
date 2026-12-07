@@ -2,6 +2,7 @@
 import { formatApprovedDiscount, formatDate, formatDateTime, formatNaira } from '~/utils/roles'
 import { transactionActions, type TransactionDetail } from '~/utils/transaction-actions'
 import { saleStages } from '~~/shared/sale-stages'
+import { applicationKycFields, type ApplicationKyc } from '~~/shared/application-kyc'
 
 definePageMeta({ middleware: 'workspace', layout: 'workspace', key: route => route.path })
 const auth = useAuthStore()
@@ -58,7 +59,7 @@ const paymentId = ref('')
 const form = reactive({
   amount: '', reference: '', paymentType: 'installment', reason: '', comment: '', terms: '', title: '',
   address: '', idType: '', idNumber: '', kinName: '', kinPhone: '', kinRelationship: '',
-  signature: '', arrangement: '', declaration: false, clientEmail:'',
+  signature: '', arrangement: '', declaration: false, clientEmail:'', kyc: {} as ApplicationKyc,
 })
 
 watch(selection, () => {
@@ -77,8 +78,9 @@ watch(selection, () => {
     kinPhone: data.value?.application?.next_of_kin_phone ?? '',
     kinRelationship: data.value?.application?.next_of_kin_relationship ?? '',
     signature: data.value?.application?.signature_name ?? '',
-    arrangement: data.value?.application?.payment_arrangement ?? '',
+    arrangement: data.value?.application?.payment_arrangement ?? data.value?.prospect?.payment_arrangement ?? '',
     clientEmail:data.value?.identity?.email ?? '',
+    kyc:{ ...data.value?.application?.kyc_details },
   })
 })
 
@@ -152,6 +154,9 @@ async function submitAction(action: typeof selected.value, clientAgreed = false)
   busy.value = true
   message.value = ''
   try {
+    if (passport.value && !['image/jpeg','image/png'].includes(passport.value.type)) {
+      throw new Error('Choose a JPG or PNG passport photograph.')
+    }
     const [path,passportPath] = await Promise.all([
       action.bucket && attaching.value ? uploadAttachment(attaching.value,action.bucket) : undefined,
       passport.value ? uploadAttachment(passport.value,'application-documents') : undefined,
@@ -163,6 +168,7 @@ async function submitAction(action: typeof selected.value, clientAgreed = false)
       clientEmail: action.command === 'application_open' ? form.clientEmail || undefined : undefined,
       recordId: action.command === 'payment_verify' ? paymentId.value : action.recordId, version: data.value?.agreement?.version,
       application: ['application_submit','kyc_record'].includes(action.command) ? form : undefined,
+      kyc: ['application_submit','kyc_record','application_save_draft'].includes(action.command) ? form.kyc : undefined,
       applicationDraft: action.command === 'application_save_draft' ? {
         address: form.address, idType: form.idType, idNumber: form.idNumber, kinName: form.kinName,
         kinPhone: form.kinPhone, kinRelationship: form.kinRelationship, arrangement: form.arrangement,
@@ -213,14 +219,47 @@ async function copyApplicationLink() {
   }
 }
 
+const applicationPreview = ref<HTMLDialogElement>()
+const applicationPreviewUrl = ref('')
+const previewLoading = ref(false)
+const previewError = ref('')
+
+async function pdfFile(kind: string, recordId: string) {
+  const { data } = await client.auth.getSession()
+  if (!data.session) throw new Error('Your session has expired.')
+  return $fetch<Blob>(endpoint + '/pdf', {
+    query: { kind, recordId }, responseType: 'blob',
+    headers: { Authorization: 'Bearer ' + data.session.access_token },
+  })
+}
+
+function releaseApplicationPreview() {
+  if (applicationPreviewUrl.value) URL.revokeObjectURL(applicationPreviewUrl.value)
+  applicationPreviewUrl.value = ''
+}
+onBeforeUnmount(releaseApplicationPreview)
+
+async function previewApplication(recordId: string) {
+  if (previewLoading.value) return
+  previewLoading.value = true
+  previewError.value = ''
+  try {
+    const pdf = await pdfFile('application',recordId)
+    if (!applicationPreview.value) return
+    releaseApplicationPreview()
+    applicationPreviewUrl.value = URL.createObjectURL(pdf)
+    applicationPreview.value.showModal()
+  } catch {
+    releaseApplicationPreview()
+    previewError.value = 'The saved application could not be previewed.'
+  } finally {
+    previewLoading.value = false
+  }
+}
+
 async function downloadPdf(kind: string, recordId: string) {
   try {
-    const { data } = await client.auth.getSession()
-    if (!data.session) throw new Error('Your session has expired.')
-    const pdf = await $fetch<Blob>(endpoint + '/pdf', {
-      query: { kind, recordId }, responseType: 'blob',
-      headers: { Authorization: 'Bearer ' + data.session.access_token },
-    })
+    const pdf = await pdfFile(kind,recordId)
     const url = URL.createObjectURL(pdf)
     const link = document.createElement('a')
     link.href = url
@@ -246,10 +285,10 @@ function label(value: string) {
       <h1>{{ data.sale.property_projects?.name || 'Property transaction' }}</h1>
       <p>{{ [data.sale.property_projects?.location, data.prospect?.interested_unit, data.prospect?.area_sqm && data.prospect.area_sqm + ' m²'].filter(Boolean).join(' · ') }}</p>
       <p class="transaction-stage">Current stage <strong>{{ saleStages[data.sale.stage as keyof typeof saleStages] || label(data.sale.stage) }}</strong></p>
-      <nav v-if="otherActions.length || counterofferAction || directorApproval || data.application || data.offer || data.payments.length || data.agreement || data.documents.length" class="actions" aria-label="Transaction sections">
+      <nav v-if="otherActions.length || counterofferAction || directorApproval || advisorDraft || data.application || data.offer || data.payments.length || data.agreement || data.documents.length" class="actions" aria-label="Transaction sections">
         <a v-if="otherActions.length && !counterofferOpen && !advisorDraftOpen" href="#transaction-actions">Available actions</a>
         <a v-if="counterofferAction || directorApproval" href="#transaction-concession">Concession decision</a>
-        <a v-if="data.application" href="#client-kyc">Application and KYC</a>
+        <a v-if="data.application || advisorDraft" href="#client-kyc">Application and KYC</a>
         <a v-if="data.offer" href="#client-offer">Offer letter</a>
         <a v-if="data.payments.length" href="#client-payments">Payments and receipts</a>
         <a v-if="data.agreement" href="#transaction-agreement">Sales agreement</a>
@@ -384,9 +423,10 @@ function label(value: string) {
             </select>
           </label>
           <template v-if="['application_submit','kyc_record'].includes(selected.command)">
+            <ApplicationKycFields v-model="form.kyc" />
             <div class="cards">
               <label>Residential address <input v-model="form.address" required maxlength="300"></label>
-              <label>Identification type <input v-model="form.idType" required maxlength="80"></label>
+              <IdentificationTypeSelect v-model="form.idType" :saved-type="data.application?.id_type" required />
               <label>Identification number <input v-model="form.idNumber" required maxlength="100"></label>
               <label>Next of kin <input v-model="form.kinName" required maxlength="150"></label>
               <label>Next of kin phone <input v-model="form.kinPhone" required maxlength="30"></label>
@@ -398,13 +438,13 @@ function label(value: string) {
             <label class="actions"><input v-model="form.declaration" type="checkbox" class="w-auto" required>
               {{ selected.command === 'kyc_record' ? 'I transcribed these details from the signed client copy.' : 'I confirm that the information is accurate.' }}
             </label>
-            <label>Passport (up to 3 MB)
-              <input :key="selection + '-passport'" type="file" accept="application/pdf,image/png,image/jpeg"
+            <label class="passport-photo">Passport photograph (JPG or PNG, up to 3 MB)
+              <input :key="selection + '-passport'" type="file" accept="image/png,image/jpeg"
                 :required="!data.application?.hasPassport" @change="pickPassport">
             </label>
           </template>
           <label v-if="selected.bucket">
-            {{ ['application_submit','kyc_record'].includes(selected.command) ? 'KYC document' : 'Attachment' }} (up to 3 MB)
+            {{ ['application_submit','kyc_record'].includes(selected.command) ? 'Supporting KYC document' : 'Attachment' }} (up to 3 MB)
             <input :key="selection" type="file" :accept="['investment-documents','signed-offer-letters'].includes(selected.bucket) ? 'application/pdf' : 'application/pdf,image/png,image/jpeg'"
               :required="!['application_submit','kyc_record'].includes(selected.command) || !data.application?.hasFile" @change="pickFile">
           </label>
@@ -414,7 +454,7 @@ function label(value: string) {
     </section>
     <p v-if="feedback" role="status">{{ feedback }}</p>
 
-    <section v-if="data.application" id="client-kyc" class="panel stack">
+    <section v-if="data.application || advisorDraft" id="client-kyc" class="panel stack">
       <h2>Application and KYC</h2>
       <p v-if="draftFeedback" role="status">{{ draftFeedback }}</p>
       <div v-if="advisorDraft && !advisorDraftOpen">
@@ -423,21 +463,31 @@ function label(value: string) {
         </button>
       </div>
       <form v-if="advisorDraftOpen" class="stack" aria-label="Client application draft" @submit.prevent="submit">
-        <p>Enter the details the client provided. They can review the draft, add their documents and submit it in their portal.</p>
+        <p>Enter the KYC details and attach any documents the client provided. The client can review and submit the saved application in their portal.</p>
         <div class="cards">
           <label>Residential address <input ref="applicationAddress" v-model="form.address" maxlength="300"></label>
-          <label>Identification type <input v-model="form.idType" maxlength="80"></label>
+          <IdentificationTypeSelect v-model="form.idType" :saved-type="data.application?.id_type" />
           <label>Identification number <input v-model="form.idNumber" maxlength="100"></label>
           <label>Next of kin <input v-model="form.kinName" maxlength="150"></label>
           <label>Next of kin phone <input v-model="form.kinPhone" maxlength="30"></label>
           <label>Relationship <input v-model="form.kinRelationship" maxlength="100"></label>
-          <PaymentPlanSelect v-model="form.arrangement" :saved-plan="data.application.payment_arrangement" />
+          <PaymentPlanSelect v-model="form.arrangement" :saved-plan="data.application?.payment_arrangement ?? data.prospect?.payment_arrangement" />
         </div>
+        <ApplicationKycFields v-model="form.kyc" />
+        <label class="passport-photo">Passport photograph (JPG or PNG, up to 3 MB)
+          <input type="file" accept="image/png,image/jpeg" @change="pickPassport">
+          <small v-if="data.application?.hasPassport">A photograph is already saved.</small>
+        </label>
+        <label>Supporting KYC document (up to 3 MB)
+          <input type="file" accept="application/pdf,image/png,image/jpeg" @change="pickFile">
+          <small v-if="data.application?.hasFile">A supporting document is already saved.</small>
+        </label>
         <div class="actions">
           <button class="button" :disabled="busy">Save application draft</button>
           <button type="button" :disabled="busy" @click="showAdvisorDraft(false)">Cancel</button>
         </div>
       </form>
+      <template v-if="data.application">
       <div v-if="auth.role === 'ia' && data.identity?.email">
         <button class="button" type="button" @click="copyApplicationLink">Copy application link</button>
       </div>
@@ -445,6 +495,11 @@ function label(value: string) {
       <p v-if="data.application.status === 'correction_requested' && data.application.customer_correction">{{ data.application.customer_correction }}</p>
       <p>{{ data.application.full_name }} · {{ data.application.email }} · {{ data.application.phone }}</p>
       <p v-if="data.application.address">{{ data.application.address }}</p>
+      <dl v-if="data.application.kyc_details" class="cards">
+        <div v-for="field in applicationKycFields.filter(item => data?.application?.kyc_details?.[item.key])" :key="field.key">
+          <dt>{{ field.label }}</dt><dd>{{ data.application.kyc_details[field.key] }}</dd>
+        </div>
+      </dl>
       <dl v-if="data.application.id_type" class="cards">
         <div><dt>Identification</dt><dd>{{ data.application.id_type }} · {{ data.application.id_number }}</dd></div>
         <div><dt>Next of kin</dt><dd>{{ data.application.next_of_kin_name }} · {{ data.application.next_of_kin_phone }}</dd></div>
@@ -454,11 +509,23 @@ function label(value: string) {
         <button type="button" class="button" @click="download('application', data.application.id)">Download KYC</button>
       </div>
       <div v-if="data.application.hasPassport && ['customer','ia','admin_officer','legal_officer'].includes(auth.role)">
-        <button type="button" class="button" @click="download('passport', data.application.id)">Download passport</button>
+        <button type="button" class="button" @click="download('passport', data.application.id)">Download passport photograph</button>
       </div>
-      <div v-if="data.application.status !== 'draft' && ['customer','ia','admin_officer','legal_officer'].includes(auth.role)">
+      <div v-if="['customer','ia','admin_officer','legal_officer'].includes(auth.role)" class="actions">
+        <button class="button" type="button" :disabled="previewLoading" @click="previewApplication(data.application.id)">
+          {{ previewLoading ? 'Loading preview…' : 'Preview application' }}
+        </button>
         <button class="button" type="button" @click="downloadPdf('application', data.application.id)">Download application PDF</button>
       </div>
+      <p v-if="previewError" role="alert">{{ previewError }}</p>
+      <dialog ref="applicationPreview" class="application-preview" aria-labelledby="application-preview-title" @close="releaseApplicationPreview">
+        <div class="actions application-preview-header">
+          <h2 id="application-preview-title">Saved application preview</h2>
+          <button class="button" type="button" autofocus @click="applicationPreview?.close()">Close preview</button>
+        </div>
+        <iframe v-if="applicationPreviewUrl" :src="applicationPreviewUrl" title="Saved property application PDF"></iframe>
+      </dialog>
+      </template>
     </section>
 
     <section v-if="data.offer" id="client-offer" class="panel stack">
@@ -555,6 +622,11 @@ function label(value: string) {
 .transaction-steps li { padding:.25rem .55rem; border:1px solid #dce7e0; border-radius:.4rem; font-size:.85rem; }
 .transaction-steps li[aria-current] { background:#175642; color:#fff; }
 section[id] { scroll-margin-top:5rem; }
+.passport-photo { width:min(100%,24rem); padding:.9rem; border:1px dashed var(--line-strong); border-radius:.5rem; }
 .activity-scroll { max-height:min(22rem,50vh); overflow:auto; padding-inline-end:.75rem; overflow-wrap:anywhere; }
 .activity-scroll:focus-visible { outline:2px solid var(--brand); outline-offset:3px; }
+.application-preview { position:fixed; inset:0; margin:auto; padding:1rem; width:min(68rem,96vw); max-height:95dvh; background:white; color:var(--ink); border:1px solid var(--line); border-radius:.75rem; }
+.application-preview::backdrop { background:#0009; }
+.application-preview-header { justify-content:space-between; margin-bottom:.75rem; }
+.application-preview iframe { display:block; width:100%; height:72dvh; border:1px solid var(--line); }
 </style>

@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { workspaceTitle } from './shared/branding'
 
 // https://nuxt.com/docs/api/configuration/nuxt-config
@@ -6,6 +7,7 @@ export default defineNuxtConfig({
   devtools: { enabled: false },
   modules: ['@nuxt/ui', '@pinia/nuxt'],
   css: ['~/assets/css/main.css'],
+  nitro: { serverAssets:[{ baseName:'branding',dir:fileURLToPath(new URL('./public/branding',import.meta.url)) }] },
   runtimeConfig: {
     supabaseServiceKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
     public: {
