@@ -535,17 +535,10 @@ function label(value: string) {
         <div><dt>Next of kin</dt><dd>{{ data.application.next_of_kin_name }} · {{ data.application.next_of_kin_phone }}</dd></div>
         <div><dt>Customer acknowledgement</dt><dd>{{ data.application.signature_name }}</dd></div>
       </dl>
-      <div v-if="data.application.hasFile && ['customer','ia','admin_officer','legal_officer'].includes(auth.role)">
-        <button type="button" class="button" @click="download('application', data.application.id)">Download KYC</button>
-      </div>
-      <div v-if="data.application.hasPassport && ['customer','ia','admin_officer','legal_officer'].includes(auth.role)">
-        <button type="button" class="button" @click="download('passport', data.application.id)">Download passport photograph</button>
-      </div>
       <div v-if="['customer','ia','admin_officer','legal_officer'].includes(auth.role)" class="actions">
         <button class="button" type="button" :disabled="previewLoading" @click="previewDocument('application',data.application.id)">
           {{ previewLoading ? 'Loading preview…' : 'Preview application' }}
         </button>
-        <button class="button" type="button" @click="downloadPdf('application', data.application.id)">Download application PDF</button>
       </div>
       </template>
     </section>
