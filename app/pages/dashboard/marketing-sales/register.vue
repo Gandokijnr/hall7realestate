@@ -73,7 +73,7 @@ async function save() {
 </script>
 
 <template>
-  <h1>Register lead / prospect</h1>
+  <h1>Register prospect</h1>
   <form class="panel stack" @submit.prevent="save">
     <div class="cards">
       <label>Full name <input v-model="form.fullName" required maxlength="150"></label>
@@ -114,6 +114,6 @@ async function save() {
     <label>Remarks <textarea v-model="form.remarks" maxlength="2000" /></label>
     <p v-if="projectsError" role="alert">Projects could not be loaded.</p>
     <p v-if="error" role="alert">{{ error }}</p>
-    <div><button class="button" :disabled="saving || !projectReady">Save lead</button></div>
+    <div><button class="button" :disabled="saving || !projectReady">Save prospect</button></div>
   </form>
 </template>

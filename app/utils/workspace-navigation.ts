@@ -27,7 +27,7 @@ export function workspaceNavigation(role: RoleKey): MenuSection[] {
 
   const work: MenuItem[] = [{ label: 'Overview', to: homeForRole(role), icon: 'i-lucide-layout-dashboard' }]
   if (role === 'ia') {
-    work.push({ label: 'Register a lead', to: '/dashboard/marketing-sales/register', icon: 'i-lucide-user-round-plus' })
+    work.push({ label: 'Register a prospect', to: '/dashboard/marketing-sales/register', icon: 'i-lucide-user-round-plus' })
   }
   if (['ia','hod','admin_officer','director','coo','super_admin'].includes(role)) {
     work.push({ label: 'Enquiries & inspections', to: '/dashboard/intake', icon: 'i-lucide-inbox' })

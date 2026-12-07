@@ -9,7 +9,7 @@ export const workspaceOverview: Record<RoleKey, { description: string; items: Wo
   ia: {
     description: 'Register prospects, follow negotiations and guide clients through their purchase.',
     items: [
-      { label: 'Register a lead', detail: 'Save a prospect and send their portal setup email.', icon: 'user-round-plus', to: '/dashboard/marketing-sales/register' },
+      { label: 'Register a prospect', detail: 'Save a prospect and send their portal setup email.', icon: 'user-round-plus', to: '/dashboard/marketing-sales/register' },
       { label: 'Open assigned enquiries', detail: 'See clients assigned to you and turn enquiries into prospects.', icon: 'inbox', to: '/dashboard/intake' },
       { label: 'Track negotiations', detail: 'Check proposed prices, counteroffers and decisions.', icon: 'handshake', stage: 'concession' },
     ],
