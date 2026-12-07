@@ -1,4 +1,6 @@
-CREATE TABLE public.memo_threads (
+BEGIN;
+
+CREATE TABLE IF NOT EXISTS public.memo_threads (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   created_by uuid NOT NULL REFERENCES public.profiles(id),
   recipient_id uuid NOT NULL REFERENCES public.profiles(id),
@@ -6,21 +8,21 @@ CREATE TABLE public.memo_threads (
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   CHECK (created_by <> recipient_id)
 );
-CREATE INDEX memo_threads_created_by ON public.memo_threads(created_by, updated_at DESC, id DESC);
-CREATE INDEX memo_threads_recipient ON public.memo_threads(recipient_id, updated_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS memo_threads_created_by ON public.memo_threads(created_by, updated_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS memo_threads_recipient ON public.memo_threads(recipient_id, updated_at DESC, id DESC);
 
-CREATE TABLE public.memo_messages (
+CREATE TABLE IF NOT EXISTS public.memo_messages (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   thread_id uuid NOT NULL REFERENCES public.memo_threads(id),
   sender_id uuid NOT NULL REFERENCES public.profiles(id),
   body text NOT NULL CHECK (char_length(body) BETWEEN 1 AND 8000),
   created_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
-CREATE INDEX memo_messages_thread ON public.memo_messages(thread_id, created_at DESC, id DESC);
-CREATE INDEX memo_notifications_unread ON public.notifications(user_id, entity_id)
+CREATE INDEX IF NOT EXISTS memo_messages_thread ON public.memo_messages(thread_id, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS memo_notifications_unread ON public.notifications(user_id, entity_id)
 WHERE entity = 'internal_memo' AND NOT is_read;
 
-CREATE FUNCTION public.erp_memo_staff() RETURNS boolean
+CREATE OR REPLACE FUNCTION public.erp_memo_staff() RETURNS boolean
 LANGUAGE sql STABLE SET search_path = '' AS $$
   SELECT coalesce(public.erp_role() <> 'customer',false);
 $$;
@@ -31,15 +33,18 @@ ALTER TABLE public.memo_threads ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.memo_messages ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.memo_threads, public.memo_messages FROM anon, authenticated;
 GRANT SELECT ON public.memo_threads, public.memo_messages TO authenticated;
+DROP POLICY IF EXISTS "Staff may read their memo threads" ON public.memo_threads;
 CREATE POLICY "Staff may read their memo threads" ON public.memo_threads FOR SELECT TO authenticated
 USING (public.erp_memo_staff() AND auth.uid() IN (created_by,recipient_id));
+DROP POLICY IF EXISTS "Staff may read messages in their memo threads" ON public.memo_messages;
 CREATE POLICY "Staff may read messages in their memo threads" ON public.memo_messages FOR SELECT TO authenticated
 USING (EXISTS (SELECT FROM public.memo_threads t WHERE t.id=thread_id));
+DROP POLICY IF EXISTS "Memo notifications are internal" ON public.notifications;
 CREATE POLICY "Memo notifications are internal" ON public.notifications AS RESTRICTIVE FOR ALL TO authenticated
 USING (entity IS DISTINCT FROM 'internal_memo' OR public.erp_memo_staff())
 WITH CHECK (entity IS DISTINCT FROM 'internal_memo' OR public.erp_memo_staff());
 
-CREATE FUNCTION public.erp_memo_directory() RETURNS TABLE(id uuid, name text, role text)
+CREATE OR REPLACE FUNCTION public.erp_memo_directory() RETURNS TABLE(id uuid, name text, role text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT p.id,concat_ws(' ',nullif(p.first_name,''),nullif(p.last_name,'')),p.system_role
   FROM public.profiles p JOIN auth.users u ON u.id=p.id
@@ -48,7 +53,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   ORDER BY p.system_role,p.first_name,p.last_name,p.id;
 $$;
 
-CREATE FUNCTION public.erp_memo_inbox(page_number integer) RETURNS TABLE(
+CREATE OR REPLACE FUNCTION public.erp_memo_inbox(page_number integer) RETURNS TABLE(
   id uuid, subject text, updated_at timestamptz, colleague text, colleague_role text, unread bigint
 )
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
@@ -62,7 +67,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   ORDER BY t.updated_at DESC,t.id DESC LIMIT 21 OFFSET (least(greatest(page_number,1),10000)-1)*20;
 $$;
 
-CREATE FUNCTION public.erp_memo_thread(thread uuid) RETURNS TABLE(
+CREATE OR REPLACE FUNCTION public.erp_memo_thread(thread uuid) RETURNS TABLE(
   id uuid, subject text, colleague text, colleague_role text
 )
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
@@ -72,7 +77,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   WHERE t.id=thread AND public.erp_memo_staff() AND auth.uid() IN (t.created_by,t.recipient_id);
 $$;
 
-CREATE FUNCTION public.erp_send_memo(to_user uuid, thread uuid, title text, message text) RETURNS uuid
+CREATE OR REPLACE FUNCTION public.erp_send_memo(to_user uuid, thread uuid, title text, message text) RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   actor uuid := auth.uid();
@@ -123,3 +128,6 @@ REVOKE ALL ON FUNCTION public.erp_memo_directory(), public.erp_memo_inbox(intege
   public.erp_send_memo(uuid,uuid,text,text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.erp_memo_directory(), public.erp_memo_inbox(integer), public.erp_memo_thread(uuid),
   public.erp_send_memo(uuid,uuid,text,text) TO authenticated;
+
+NOTIFY pgrst, 'reload schema';
+COMMIT;

@@ -19,8 +19,23 @@ export default defineEventHandler(async (event) => {
     message:data.body,
   })
   if (error) {
-    const statusCode = error.code === '42501' ? 404 : error.code === '22023' ? 400 : 500
-    throw createError({ statusCode,statusMessage:statusCode === 400 ? 'Recipient or message unavailable' : 'Memo could not be sent' })
+    if (error.code === '22023') {
+      throw createError({ statusCode:400, statusMessage:'Recipient or message unavailable' })
+    }
+    if (error.code === '42501' && error.message === 'Conversation not available') {
+      throw createError({ statusCode:404, statusMessage:'Conversation not available' })
+    }
+
+    const operation = 'recipient' in data ? 'new memo' : 'reply'
+    console.error('[memos] erp_send_memo failed', { operation, code:error.code || 'unknown' })
+    if (['PGRST202','PGRST203','42883','42P01','42703'].includes(error.code)) {
+      throw createError({
+        statusCode:503,
+        statusMessage:'Memo sending is unavailable. Ask an administrator to check the database setup.',
+        data:{ code:'MEMO_DATABASE_SETUP' },
+      })
+    }
+    throw createError({ statusCode:500, statusMessage:'Memo could not be sent' })
   }
   return { id }
 })

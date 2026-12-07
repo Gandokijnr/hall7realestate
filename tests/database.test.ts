@@ -422,6 +422,9 @@ test('staff can send and reply to private memos across departments', async () =>
   await expect(send('admin_officer',ids.finance_officer,null,'Test',' \n\t ')).rejects.toThrow('Invalid memo text')
   const result = await send('admin_officer',ids.finance_officer,null,'Review receipt','Please check the receipt.')
   const id = (result.rows[0] as { id:string }).id
+  await db.exec('DROP FUNCTION public.erp_send_memo(uuid,uuid,text,text)')
+  const memoMigration = new URL('../supabase/migrations/20261206001400_internal_memos.sql',import.meta.url)
+  await db.exec(await readFile(memoMigration,'utf8'))
   const financeInbox = await execute('finance_officer','SELECT id,subject,unread FROM erp_memo_inbox(1)')
   expect(financeInbox.rows).toEqual([{ id,subject:'Review receipt',unread:1 }])
   await expect(send('super_admin',null,id,null,'Read it')).rejects.toThrow('Conversation not available')
