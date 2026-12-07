@@ -98,6 +98,7 @@ export default defineEventHandler(async (event) => {
         ],
       ],
     })
+    await audit(event,'application_pdf_accessed','transaction_document',recordId,ctx,null,{ transactionId:sale.id })
     setHeader(event,'Content-Type','application/pdf')
     setHeader(event,'Content-Disposition','attachment; filename="application-' + recordId + '.pdf"')
     return Buffer.from(pdf)

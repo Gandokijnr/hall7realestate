@@ -45,5 +45,6 @@ export default defineEventHandler(async (event) => {
   if (!path) throw createError({ statusCode: 404, statusMessage: 'Document not found' })
   const { data, error } = await admin.storage.from(bucket).createSignedUrl(path, 60, { download: true })
   if (error) throw createError({ statusCode: 502, statusMessage: 'Document storage is unavailable' })
+  await audit(event,'document_link_issued','transaction_document',recordId,ctx,null,{ transactionId:sale.id,kind })
   return { url: data.signedUrl }
 })

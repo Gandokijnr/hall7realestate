@@ -8,6 +8,18 @@ export default defineNuxtConfig({
   modules: ['@nuxt/ui', '@pinia/nuxt'],
   css: ['~/assets/css/main.css'],
   nitro: { serverAssets:[{ baseName:'branding',dir:fileURLToPath(new URL('./public/branding',import.meta.url)) }] },
+  routeRules: {
+    '/**': {
+      headers: {
+        // The in-app application preview opens a generated PDF through a blob URL.
+        'Content-Security-Policy': "base-uri 'self'; form-action 'self'; frame-ancestors 'none'; frame-src blob:; object-src blob:",
+        'X-Content-Type-Options': 'nosniff',
+        'X-Frame-Options': 'DENY',
+        'Referrer-Policy': 'no-referrer',
+        'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+      },
+    },
+  },
   runtimeConfig: {
     supabaseServiceKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
     public: {
