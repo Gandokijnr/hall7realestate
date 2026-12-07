@@ -92,6 +92,20 @@ test('each department has shortcuts for its work and shortcuts open the matching
   await expect(page.getByText('Showing stage: Payment')).toHaveCount(0)
 })
 
+test('Finance can see who is registered and the expected payment and approved discount per customer', async ({ page,baseURL }) => {
+  await signInFixture(page,baseURL!,'finance')
+  await page.goto('/dashboard/finance')
+  const transactions = page.getByRole('region',{ name:'Transactions' })
+  const agreed = transactions.getByRole('row').filter({ hasText:'Tobi Lawal' })
+  await expect(agreed).toContainText('₦85,000,000.00')
+  await expect(agreed).toContainText('₦15,000,000.00')
+  const prospect = transactions.getByRole('row').filter({ hasText:'Amaka Obi' })
+  await expect(prospect).toContainText('Pending agreement')
+  await page.getByRole('button',{ name:/View registered prospects/ }).click()
+  await expect(prospect).toBeVisible()
+  await expect(agreed).toHaveCount(0)
+})
+
 test('a workspace tab opens while its data request is still pending', async ({ page,baseURL }) => {
   await signInFixture(page,baseURL!,'ia')
   await page.goto('/profile')
@@ -165,9 +179,12 @@ test('the project API accepts imported IDs and shows which field failed validati
 test('an IA saves a lead with property type, proposed price and source', async ({ page,baseURL }) => {
   await signInFixture(page,baseURL!,'ia')
   await page.goto('/profile')
-  await page.route(url => url.pathname === '/api/projects',route => route.fulfill({ json:{ projects:[{
+  await page.route(url => url.pathname === '/api/projects/prospect-options',route => route.fulfill({ json:{ projects:[{
     id:'1c072e99-98c9-d3d9-bb20-0a6d81ddf5d7',name:'The Cape',location:'Apo Saraji',
-    standard_price:80000,property_types:['Land','House'],
+    standard_price:80000,property_types:['Land','House'],company_code:'hall_7',status:'active',
+  },{
+    id:'00000000-0000-4000-8000-000000000177',name:'District 57 Estate',location:'Karsana East',
+    standard_price:0,property_types:['Shops','Lands','Church'],company_code:'step_1',status:'upcoming',
   }] } }))
   await page.route('**/api/transactions/00000000-0000-4000-8000-000000000111',route => route.fulfill({ json:{
     sale:{ id:'00000000-0000-4000-8000-000000000111',advisor_id:'00000000-0000-4000-8000-000000000101',
@@ -178,7 +195,20 @@ test('an IA saves a lead with property type, proposed price and source', async (
   await page.getByLabel('Full name').fill('Prospect Example')
   await page.getByLabel('Phone',{ exact:true }).fill('08000000000')
   await page.getByLabel('Email').fill('prospect@example.com')
-  await page.getByRole('combobox',{ name:'Project',exact:true }).selectOption({ label:'The Cape' })
+  const company = page.getByRole('combobox',{ name:'Company',exact:true })
+  const project = page.getByRole('combobox',{ name:'Project',exact:true })
+  await expect(project).toBeDisabled()
+  await company.selectOption({ label:'Step 1 Projects Development Limited' })
+  await expect(project.getByRole('option',{ name:'The Cape' })).toHaveCount(0)
+  await project.selectOption({ label:'District 57 Estate at Karsana East' })
+  await expect(page.getByRole('combobox',{ name:'Property type' }).getByRole('option')).toHaveText([
+    'Choose a property type','Shops','Lands','Church',
+  ])
+  await expect(page.getByRole('button',{ name:'Save lead' })).toBeDisabled()
+  await company.selectOption({ label:'Hall 7 Real Estate Company' })
+  await expect(project).toHaveValue('')
+  await expect(project.getByRole('option',{ name:'District 57 Estate at Karsana East' })).toHaveCount(0)
+  await project.selectOption({ label:'The Cape' })
   await page.getByRole('combobox',{ name:'Property type' }).selectOption({ label:'Land' })
   await expect(page.getByLabel('Quantity')).toHaveCount(0)
   await expect(page.getByLabel('Alternative phone')).toHaveCount(0)

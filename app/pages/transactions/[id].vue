@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { formatDate, formatDateTime, formatNaira } from '~/utils/roles'
+import { formatApprovedDiscount, formatDate, formatDateTime, formatNaira } from '~/utils/roles'
 import { transactionActions, type TransactionDetail } from '~/utils/transaction-actions'
 import { saleStages } from '~~/shared/sale-stages'
 
@@ -294,6 +294,9 @@ function label(value: string) {
         <p>Standard price · {{ formatNaira(data.sale.standard_price) }}</p>
         <p v-if="data.prospect?.proposed_amount">Prospect’s proposed price · {{ formatNaira(data.prospect.proposed_amount) }}</p>
         <p v-if="data.sale.final_price !== null">Agreed price · {{ formatNaira(data.sale.final_price) }}</p>
+        <p v-if="auth.role === 'finance_officer' && data.concession?.approved_amount != null">
+          Approved discount · {{ formatApprovedDiscount(data.sale.standard_price, data.concession.approved_amount) }}
+        </p>
         <p>Verified payments · {{ formatNaira(data.verified) }}</p>
         <p v-if="data.balance !== null">Outstanding · {{ formatNaira(data.balance) }}</p>
       </section>
@@ -388,7 +391,7 @@ function label(value: string) {
               <label>Next of kin <input v-model="form.kinName" required maxlength="150"></label>
               <label>Next of kin phone <input v-model="form.kinPhone" required maxlength="30"></label>
               <label>Relationship <input v-model="form.kinRelationship" required maxlength="100"></label>
-              <label v-if="data.sale.stage === 'application'">Payment arrangement <input v-model="form.arrangement" maxlength="300"></label>
+              <PaymentPlanSelect v-if="data.sale.stage === 'application'" v-model="form.arrangement" :saved-plan="data.application?.payment_arrangement" />
               <label>{{ selected.command === 'kyc_record' ? 'Client name on the signed KYC' : 'Signature (full name)' }}
                 <input v-model="form.signature" required maxlength="150"></label>
             </div>
@@ -428,7 +431,7 @@ function label(value: string) {
           <label>Next of kin <input v-model="form.kinName" maxlength="150"></label>
           <label>Next of kin phone <input v-model="form.kinPhone" maxlength="30"></label>
           <label>Relationship <input v-model="form.kinRelationship" maxlength="100"></label>
-          <label>Payment arrangement <input v-model="form.arrangement" maxlength="300"></label>
+          <PaymentPlanSelect v-model="form.arrangement" :saved-plan="data.application.payment_arrangement" />
         </div>
         <div class="actions">
           <button class="button" :disabled="busy">Save application draft</button>
@@ -526,15 +529,17 @@ function label(value: string) {
       </ol>
     </section>
     <section v-if="data.activity.length" class="panel stack">
-      <h2>Recent activity</h2>
-      <ol class="stack">
-        <li v-for="(entry, index) in data.activity" :key="index">
-          <strong class="capitalize">{{ label(entry.action) }}</strong>
-          <p>{{ formatDateTime(entry.created_at) }} · {{ entry.user_role }}</p>
-          <p v-if="entry.amount">{{ formatNaira(entry.amount) }}</p>
-          <p v-if="entry.comment">{{ entry.comment }}</p>
-        </li>
-      </ol>
+      <h2 id="recent-activity-heading">Recent activity</h2>
+      <div class="activity-scroll" role="region" aria-labelledby="recent-activity-heading" tabindex="0">
+        <ol class="stack">
+          <li v-for="(entry, index) in data.activity" :key="index">
+            <strong class="capitalize">{{ label(entry.action) }}</strong>
+            <p>{{ formatDateTime(entry.created_at) }} · {{ entry.user_role }}</p>
+            <p v-if="entry.amount">{{ formatNaira(entry.amount) }}</p>
+            <p v-if="entry.comment">{{ entry.comment }}</p>
+          </li>
+        </ol>
+      </div>
     </section>
   </template>
 </template>
@@ -550,4 +555,6 @@ function label(value: string) {
 .transaction-steps li { padding:.25rem .55rem; border:1px solid #dce7e0; border-radius:.4rem; font-size:.85rem; }
 .transaction-steps li[aria-current] { background:#175642; color:#fff; }
 section[id] { scroll-margin-top:5rem; }
+.activity-scroll { max-height:min(22rem,50vh); overflow:auto; padding-inline-end:.75rem; overflow-wrap:anywhere; }
+.activity-scroll:focus-visible { outline:2px solid var(--brand); outline-offset:3px; }
 </style>

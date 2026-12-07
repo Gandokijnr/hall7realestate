@@ -104,9 +104,12 @@ test('enforces ownership and rejects direct stage writes', async () => {
 
 test('only the IA registers a lead and its supervising HOD, Administration and Director can see it', async () => {
   await expect(execute('admin_officer','SELECT erp_register_prospect($1)',[{}])).rejects.toThrow()
-  for (const viewer of ['ia','hod','admin_officer','director']) {
+  for (const viewer of ['ia','hod','admin_officer','director','finance_officer']) {
     expect((await execute(viewer,'SELECT id FROM property_transactions WHERE id=$1',[sale])).rows).toHaveLength(1)
   }
+  expect((await execute('finance_officer',
+    'SELECT c.full_name,t.standard_price,t.final_price,t.approved_amount FROM property_transactions t JOIN customers c ON c.id=t.customer_id WHERE t.id=$1',
+    [sale])).rows).toEqual([{ full_name:'Customer Example',standard_price:'100.00',final_price:null,approved_amount:null }])
   const { rows } = await db.query('SELECT user_id FROM notifications WHERE entity_id=$1 AND title=$2',[sale,'New prospect registered'])
   expect(rows).toEqual(expect.arrayContaining(['hod','admin_officer','director'].map(role => ({ user_id:ids[role] }))))
   expect(rows).not.toContainEqual({ user_id:ids.another })
@@ -462,7 +465,7 @@ test('each staff role can choose a colleague and start a memo', async () => {
 test('the Hall 7 catalogue import keeps parent links, prices and inactive status on retry', async () => {
   const migration = new URL('../supabase/migrations/20261206001500_import_hall_7_projects.sql',import.meta.url)
   const originals = await db.query(
-    "SELECT name,status FROM property_projects WHERE name NOT IN ('Test development','Upcoming development') ORDER BY name",
+    "SELECT name,status FROM property_projects WHERE company_code='hall_7' AND name NOT IN ('Test development','Upcoming development') ORDER BY name",
   )
   expect(originals.rows).toHaveLength(12)
   expect(originals.rows.filter(row => (row as { status:string }).status === 'closed')).toEqual([
@@ -478,10 +481,12 @@ test('the Hall 7 catalogue import keeps parent links, prices and inactive status
   ])
   await db.query("UPDATE property_projects SET name='The Cape at Apo Saraji',standard_price=100000000 WHERE name='The Cape'")
   await db.exec(await readFile(migration,'utf8'))
-  expect((await db.query("SELECT count(*)::int AS count FROM property_projects WHERE name NOT IN ('Test development','Upcoming development')")).rows)
+  expect((await db.query("SELECT count(*)::int AS count FROM property_projects WHERE company_code='hall_7' AND name NOT IN ('Test development','Upcoming development')")).rows)
     .toEqual([{ count:12 }])
   expect((await db.query("SELECT standard_price FROM property_projects WHERE name='The Cape at Apo Saraji'")).rows)
     .toEqual([{ standard_price:'100000000.00' }])
+  expect((await db.query("SELECT name,location,property_types,status FROM property_projects WHERE company_code='step_1'")).rows)
+    .toEqual([{ name:'District 57 Estate',location:'Karsana East',property_types:['Shops','Lands','Church'],status:'upcoming' }])
 })
 
 test('the sole HOD regains visibility, metrics and missed alerts for an unassigned advisor', async () => {

@@ -1034,6 +1034,7 @@ export type Database = {
           created_at: string
           updated_at: string
           parent_project_id: string | null
+          company_code: string
         }
         Insert: {
           id?: string
@@ -1049,6 +1050,7 @@ export type Database = {
           created_at?: string
           updated_at?: string
           parent_project_id?: string | null
+          company_code?: string
         }
         Update: {
           id?: string
@@ -1064,6 +1066,7 @@ export type Database = {
           created_at?: string
           updated_at?: string
           parent_project_id?: string | null
+          company_code?: string
         }
         Relationships: [
           { foreignKeyName: "property_projects_created_by_fkey"; columns: ["created_by"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },

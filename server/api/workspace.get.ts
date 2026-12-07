@@ -19,8 +19,11 @@ export default defineEventHandler(async (event) => {
     const { error } = await client.rpc('erp_link_customer')
     if (error) throw createError({ statusCode: 500, statusMessage: 'Customer account could not be linked' })
   }
-  let sales = client.from('property_transactions')
-    .select('id,reference_number,stage,standard_price,final_price,payment_status,concession_status,created_at,property_projects(name,location)', { count: 'exact' })
+  const transactionFields = 'id,reference_number,stage,standard_price,final_price,payment_status,concession_status,created_at,property_projects(name,location)'
+  const fields = ctx.role === 'finance_officer'
+    ? transactionFields + ',approved_amount,customers(full_name)'
+    : transactionFields
+  let sales = client.from('property_transactions').select(fields, { count: 'exact' })
   if (counteroffers) sales = sales.in('concession_status', ['pending_director_approval', 'counteroffer_proposed'])
   if (stage) sales = sales.eq('stage', stage)
   if (search) sales = sales.ilike('reference_number', '%' + search + '%')

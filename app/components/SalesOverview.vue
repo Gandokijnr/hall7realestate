@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { formatDate, formatNaira } from '~/utils/roles'
+import { formatApprovedDiscount, formatDate, formatNaira } from '~/utils/roles'
 import { workspaceOverview } from '~/utils/workspace-overview'
 import { saleStages as stages } from '~~/shared/sale-stages'
 import { directorApprovalStatuses } from '~~/shared/concession-stages'
@@ -7,12 +7,15 @@ import { directorApprovalStatuses } from '~~/shared/concession-stages'
 const props = defineProps<{ title: string }>()
 const NuxtLink = resolveComponent('NuxtLink')
 const auth = useAuthStore()
+const finance = computed(() => auth.role === 'finance_officer')
 const client = useSupabase()
 const request = useErpApi()
 type Stage = keyof typeof stages
 type Sale = {
   id: string; reference_number: string; stage: Stage; standard_price: number
   final_price: number | null; payment_status: string; created_at: string; concession_status: string | null
+  approved_amount?: number | null
+  customers?: { full_name: string } | null
   property_projects: { name: string; location: string } | null
 }
 type Workspace = {
@@ -210,18 +213,27 @@ function filter() {
       <article v-for="group in pipelineStages" :key="group.key" class="panel stack">
         <h3>{{ group.name }}</h3>
         <NuxtLink v-for="sale in group.sales" :key="sale.id" :to="'/transactions/' + sale.id">
-          {{ sale.reference_number }} · {{ sale.property_projects?.name }}
+          {{ sale.reference_number }} · {{ finance ? sale.customers?.full_name || sale.property_projects?.name : sale.property_projects?.name }}
         </NuxtLink>
       </article>
     </div>
     <div v-else class="table-wrap">
       <table>
-        <thead><tr><th>Reference</th><th>Project</th><th>Stage</th><th>Price</th><th>Opened</th><th v-if="auth.role === 'director'">Concession</th></tr></thead>
+        <thead><tr><th>Reference</th><th v-if="finance">Prospect or client</th><th>Project</th><th>Stage</th>
+          <template v-if="finance"><th>Listed price</th><th>Expected payment</th><th>Approved discount</th></template>
+          <th v-else>Price</th><th>Opened</th><th v-if="auth.role === 'director'">Concession</th></tr></thead>
         <tbody>
           <tr v-for="sale in data.transactions" :key="sale.id">
             <td class="record-reference"><NuxtLink :to="'/transactions/' + sale.id">{{ sale.reference_number }}</NuxtLink></td>
+            <td v-if="finance" class="record-customer">{{ sale.customers?.full_name || '—' }}</td>
             <td class="record-project">{{ sale.property_projects?.name }}</td>
-            <td><span class="stage-pill">{{ stages[sale.stage] }}</span></td><td class="record-price">{{ formatNaira(sale.final_price ?? sale.standard_price) }}</td>
+            <td><span class="stage-pill">{{ stages[sale.stage] }}</span></td>
+            <template v-if="finance">
+              <td class="record-price finance-price"><span>Listed price</span>{{ formatNaira(sale.standard_price) }}</td>
+              <td class="record-price finance-price"><span>Expected payment</span>{{ sale.final_price == null ? 'Pending agreement' : formatNaira(sale.final_price) }}</td>
+              <td class="record-price finance-price"><span>Approved discount</span>{{ formatApprovedDiscount(sale.standard_price, sale.approved_amount) }}</td>
+            </template>
+            <td v-else class="record-price">{{ formatNaira(sale.final_price ?? sale.standard_price) }}</td>
             <td class="record-date">{{ formatDate(sale.created_at) }}</td>
             <td v-if="auth.role === 'director'" class="record-action">
               <NuxtLink v-if="sale.stage === 'concession' && directorApprovalStatuses.has(sale.concession_status ?? '')"
@@ -292,6 +304,7 @@ function filter() {
 .stage-pill { display:inline-block; padding:.2rem .5rem; border-radius:.45rem; background:#ebf4ef; color:#295644; font-size:.77rem; font-weight:650; white-space:nowrap; }
 .record-reference a { font-weight:700; text-decoration:underline; text-underline-offset:.18em; }
 .record-price { font-variant-numeric:tabular-nums; }
+.finance-price span { display:none; }
 .overview-notification { padding-block:.65rem; border-top:1px solid #e6eee9; }
 .overview-notification.is-unread { padding-inline:.75rem; border-radius:.4rem; background:#f1f7f3; }
 .notice-prospect { border-left:.25rem solid #27815d; }
@@ -303,6 +316,9 @@ function filter() {
   .table-wrap td { border:0; padding:0; }
   .record-reference, .record-date { font-size:.85rem; }
   .record-project { grid-row:1; grid-column:1 / -1; font-weight:700; }
+  .record-customer { grid-column:1 / -1; font-weight:650; }
+  .table-wrap .finance-price { grid-column:1 / -1; display:flex; justify-content:space-between; gap:.5rem; }
+  .finance-price span { display:inline; color:var(--ink-muted); font-size:.85rem; }
   .record-action { grid-column:1 / -1; }
   .record-action:empty { display:none; }
 }

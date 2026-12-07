@@ -57,6 +57,10 @@ export function formatNaira(value: number | string | null | undefined): string {
   return '₦' + n.toLocaleString('en-NG', { minimumFractionDigits:2, maximumFractionDigits:2 })
 }
 
+export function formatApprovedDiscount(listedPrice: number, approvedPrice: number | null | undefined): string {
+  return approvedPrice == null ? '—' : formatNaira(Math.max(0, listedPrice - approvedPrice))
+}
+
 export function formatDate(value: string | null | undefined): string {
   if (!value) return '—'
   return new Date(value).toLocaleDateString('en-NG', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'Africa/Lagos' })

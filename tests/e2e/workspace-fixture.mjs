@@ -82,6 +82,14 @@ createServer(async (request,response) => {
     return response.end(JSON.stringify([{ id,email,status:'active',phone:null,...profile }]))
   }
   if (url.pathname === '/rest/v1/property_transactions') {
+    if (profile.system_role === 'finance_officer' && url.searchParams.get('select')?.includes('customers(full_name)')) {
+      const financeSales = [
+        { ...sales[0], customers:{ full_name:'Tobi Lawal' }, approved_amount:85000000 },
+        { ...sales[1], stage:'prospect', customers:{ full_name:'Amaka Obi' }, approved_amount:null },
+      ].filter(sale => !url.searchParams.has('stage') || url.searchParams.get('stage') === 'eq.' + sale.stage)
+      response.setHeader('content-range',financeSales.length ? '0-' + (financeSales.length - 1) + '/' + financeSales.length : '*/0')
+      return response.end(JSON.stringify(financeSales))
+    }
     response.setHeader('content-range','0-1/2')
     return response.end(JSON.stringify(sales))
   }

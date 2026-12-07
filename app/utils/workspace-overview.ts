@@ -33,6 +33,7 @@ export const workspaceOverview: Record<RoleKey, { description: string; items: Wo
   finance_officer: {
     description: 'Verify payments, issue company receipts and review sales agreements.',
     items: [
+      { label: 'View registered prospects', detail: 'See who has registered and which prices are still pending.', icon: 'users', stage: 'prospect' },
       { label: 'Review payments', detail: 'Open payment-stage sales and check the evidence submitted.', icon: 'wallet', stage: 'payment' },
       { label: 'Review sales agreements', detail: 'Check deposits and balances before signing.', icon: 'file-check', stage: 'sales_agreement' },
     ],
