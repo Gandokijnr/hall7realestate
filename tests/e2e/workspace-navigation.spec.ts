@@ -227,12 +227,13 @@ test('an IA saves a lead with property type, proposed price and source', async (
   await expect(page.getByText('A portal setup link was sent to prospect@example.com.')).toBeVisible()
 })
 
-test('Administration sees a new prospect alert at the top of its workspace', async ({ page,baseURL }) => {
+test('Administration sees unread prospects and older memos at the top of its workspace', async ({ page,baseURL }) => {
   await signInFixture(page,baseURL!,'admin')
   await page.goto('/dashboard/administration')
-  const registrations = page.getByRole('region',{ name:'New prospect registrations' })
+  const registrations = page.getByRole('region',{ name:'Unread notifications' })
   await expect(registrations.getByText('TRX-2026-01')).toBeVisible()
   await expect(registrations.getByRole('link',{ name:'Open prospect' })).toHaveAttribute('href',/\/transactions\//)
+  await expect(registrations.getByRole('link',{ name:'Open memo' })).toHaveAttribute('href',/\/dashboard\/memos\?thread=/)
 })
 
 test('an advisor can save client-provided details for the client to review and submit', async ({ page,baseURL }) => {

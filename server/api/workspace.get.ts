@@ -27,11 +27,15 @@ export default defineEventHandler(async (event) => {
   if (counteroffers) sales = sales.in('concession_status', ['pending_director_approval', 'counteroffer_proposed'])
   if (stage) sales = sales.eq('stage', stage)
   if (search) sales = sales.ilike('reference_number', '%' + search + '%')
-  const [transactions, notifications, counts, metrics] = await Promise.all([
+  let unreadQuery = client.from('notifications').select('id,title,body,link,is_read,created_at')
+    .eq('user_id',ctx.userId).eq('is_read',false)
+  if (ctx.role === 'customer') unreadQuery = unreadQuery.or('entity.is.null,entity.neq.internal_memo')
+  const [transactions, notifications, counts, metrics, unread] = await Promise.all([
     sales.order('created_at', { ascending: false }).order('id').range((page - 1) * 20, page * 20 - 1),
     client.rpc('erp_workspace_notifications'),
     client.rpc('erp_workspace_counts'),
     ctx.role === 'customer' ? null : client.rpc('erp_operational_metrics'),
+    unreadQuery.order('created_at',{ ascending:false }).order('id',{ ascending:false }).limit(8),
   ])
   const latestNotifications = notifications.error?.code === 'PGRST202'
     ? await client.from('notifications').select('id,title,body,link,is_read,created_at').eq('user_id',ctx.userId)
@@ -40,5 +44,15 @@ export default defineEventHandler(async (event) => {
   if (transactions.error || latestNotifications.error || counts.error || metrics?.error) {
     throw createError({ statusCode: 500, statusMessage: 'Workspace could not be loaded' })
   }
-  return { transactions: transactions.data, total: transactions.count ?? 0, notifications: latestNotifications.data, counts: counts.data, metrics: metrics?.data }
+  // The notifications RPC can also create missed prospect alerts during this request.
+  const recentNotifications: {
+    id:string; title:string; body:string | null; link:string | null; is_read:boolean; created_at:string
+  }[] = latestNotifications.data ?? []
+  const unreadById = new Map([...(unread.data ?? []), ...recentNotifications.filter(item => !item.is_read)]
+    .map(item => [item.id,item]))
+  const unreadNotifications = [...unreadById.values()]
+    .sort((left,right) => Date.parse(right.created_at) - Date.parse(left.created_at) || right.id.localeCompare(left.id))
+    .slice(0,8)
+  return { transactions: transactions.data, total: transactions.count ?? 0, notifications: recentNotifications,
+    unreadNotifications, counts: counts.data, metrics: metrics?.data }
 })

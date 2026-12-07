@@ -22,8 +22,10 @@ type Workspace = {
   transactions: Sale[]; total: number
   counts: Partial<Record<Stage, number>>
   metrics?: Record<string, number | null>
-  notifications: { id: string; title: string; body: string | null; link: string | null; is_read: boolean }[]
+  notifications: WorkspaceNotification[]
+  unreadNotifications?: WorkspaceNotification[]
 }
+type WorkspaceNotification = { id:string; title:string; body:string | null; link:string | null; is_read:boolean }
 const page = ref(1)
 const stage = ref('')
 const search = ref('')
@@ -73,8 +75,13 @@ const { data, error, status, refresh } = await useLazyAsyncData('workspace-' + a
   query: { page: page.value, stage: stage.value || undefined, search: search.value || undefined, counteroffers: counteroffers.value ? 'true' : undefined },
 }), { server: false, watch: [page, stage, search, counteroffers] })
 const notificationError = ref('')
-const unread = computed(() => (data.value?.notifications ?? []).filter(item => !item.is_read))
-const prospectAlerts = computed(() => unread.value.filter(item => item.title === 'New prospect registered'))
+const unread = computed(() => data.value?.unreadNotifications ?? (data.value?.notifications ?? []).filter(item => !item.is_read))
+function notificationAction(item: WorkspaceNotification) {
+  const link = item.link
+  if (auth.isStaff && link?.startsWith('/dashboard/memos?thread=')) return 'Open memo'
+  if (link?.startsWith('/transactions/')) return item.title === 'New prospect registered' ? 'Open prospect' : 'Open transaction'
+  if (link === '/dashboard/intake' || link === '/portal/intake') return 'Open record'
+}
 const pipelineStages = computed(() => Object.entries(stages).flatMap(([key, name]) => {
   const sales = (data.value?.transactions ?? []).filter(sale => sale.stage === key)
   return sales.length ? [{ key, name, sales }] : []
@@ -92,6 +99,7 @@ onMounted(() => {
 onBeforeUnmount(() => removeSubscription?.())
 
 async function markRead(id: string) {
+  notificationError.value = ''
   try {
     await request('/api/notifications/' + id, { method: 'PUT' })
     await refresh()
@@ -121,20 +129,24 @@ function filter() {
     </div>
     <nav class="overview-jump" aria-label="On this page">
       <a href="#workspace-transactions">{{ auth.role === 'customer' ? 'My purchases' : 'Find transactions' }}</a>
-      <a href="#workspace-notifications">Notifications <span v-if="unread.length">({{ unread.length }} unread)</span></a>
+      <a :href="unread.length ? '#workspace-unread' : '#workspace-notifications'">Notifications <span v-if="unread.length">(unread)</span></a>
     </nav>
   </header>
-  <section v-if="prospectAlerts.length"
-    class="panel stack notice-prospect" aria-label="New prospect registrations">
-    <h2>New prospect registrations</h2>
-    <article v-for="item in prospectAlerts"
-      :key="item.id" class="overview-heading">
-      <strong>{{ item.body }}</strong>
-      <div class="actions">
-        <NuxtLink v-if="item.link?.startsWith('/transactions/')" :to="item.link">Open prospect</NuxtLink>
-        <button type="button" @click="markRead(item.id)">Mark as read</button>
-      </div>
-    </article>
+  <section v-if="unread.length" id="workspace-unread" class="panel stack notice-unread" aria-labelledby="workspace-unread-title">
+    <h2 id="workspace-unread-title"><UIcon name="i-lucide-bell" aria-hidden="true" /> Unread notifications</h2>
+    <p v-if="notificationError" role="alert">{{ notificationError }}</p>
+    <ul class="unread-list stack" tabindex="0" aria-label="Unread updates">
+      <li v-for="item in unread" :key="item.id" class="overview-heading">
+        <div>
+          <strong>{{ item.title }}</strong>
+          <p v-if="item.body">{{ item.body }}</p>
+        </div>
+        <div class="actions">
+          <NuxtLink v-if="item.link && notificationAction(item)" :to="item.link">{{ notificationAction(item) }}</NuxtLink>
+          <button type="button" @click="markRead(item.id)">Mark as read</button>
+        </div>
+      </li>
+    </ul>
   </section>
   <section class="stack" aria-label="Quick actions">
     <h2>Quick actions</h2>
@@ -256,14 +268,13 @@ function filter() {
   </section>
   <section class="panel stack" aria-labelledby="workspace-notifications">
     <h2 id="workspace-notifications">Notifications</h2>
-    <p v-if="notificationError" role="alert">{{ notificationError }}</p>
+    <p v-if="notificationError && !unread.length" role="alert">{{ notificationError }}</p>
     <p v-if="!data?.notifications.length">No recent notifications.</p>
     <article v-for="item in data?.notifications" :key="item.id" class="overview-notification" :class="{ 'is-unread': !item.is_read }">
       <strong>{{ item.title }}</strong>
       <p>{{ item.body }}</p>
       <div class="actions">
-        <NuxtLink v-if="auth.isStaff && item.link?.startsWith('/dashboard/memos?thread=')" :to="item.link">Open memo</NuxtLink>
-        <NuxtLink v-else-if="item.link?.startsWith('/transactions/') || item.link === '/dashboard/intake' || item.link === '/portal/intake'" :to="item.link">Open record</NuxtLink>
+        <NuxtLink v-if="item.link && notificationAction(item)" :to="item.link">{{ notificationAction(item) }}</NuxtLink>
         <button v-if="!item.is_read" type="button" @click="markRead(item.id)">Mark as read</button>
       </div>
     </article>
@@ -307,7 +318,11 @@ function filter() {
 .finance-price span { display:none; }
 .overview-notification { padding-block:.65rem; border-top:1px solid #e6eee9; }
 .overview-notification.is-unread { padding-inline:.75rem; border-radius:.4rem; background:#f1f7f3; }
-.notice-prospect { border-left:.25rem solid #27815d; }
+.notice-unread { border-left:.25rem solid var(--brand); scroll-margin-top:5rem; }
+.notice-unread h2 { display:flex; align-items:center; gap:.5rem; color:var(--brand); }
+.unread-list { max-height:min(16rem,45vh); overflow:auto; padding:.2rem .35rem .2rem 0; }
+.unread-list li + li { border-top:1px solid var(--line); padding-top:.65rem; }
+.unread-list li p { overflow-wrap:anywhere; }
 @media (max-width: 640px) {
   .overview-filters label { flex:1 1 100%; }
   .table-wrap thead { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; }

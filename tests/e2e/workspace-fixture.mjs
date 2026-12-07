@@ -101,6 +101,11 @@ createServer(async (request,response) => {
     return response.end(JSON.stringify([{ id:'fixture-prospect-alert',title:'New prospect registered',
       body:sales[0].reference_number,link:'/transactions/' + sales[0].id,is_read:false,created_at:timestamp }]))
   }
+  if (url.pathname === '/rest/v1/notifications' && profile.system_role === 'admin_officer' && url.searchParams.get('is_read') === 'eq.false') {
+    return response.end(JSON.stringify([{ id:'fixture-unread-memo',title:'New internal memo',
+      body:'A colleague sent you a memo.',link:'/dashboard/memos?thread=00000000-0000-4000-8000-000000000118',
+      is_read:false,created_at:'2026-12-05T12:00:00Z' }]))
+  }
   if (url.pathname === '/rest/v1/rpc/erp_link_customer') return response.end('null')
   return response.end('[]')
 }).listen(Number(process.env.ERP_E2E_FIXTURE_PORT ?? '43138'),'127.0.0.1')
