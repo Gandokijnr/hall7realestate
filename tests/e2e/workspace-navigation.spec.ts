@@ -228,7 +228,8 @@ test('the Director can issue a counteroffer and the client sees the response con
   await signInFixture(page,baseURL!,'director')
   status = 'submitted_to_hod'
   await page.goto('/transactions/' + id)
-  await expect(page.getByText('The HOD must forward this concession before you can send a counteroffer.')).toBeVisible()
+  await expect(page.getByText(/The HOD must forward this concession before you can send a counteroffer/)).toBeVisible()
+  await expect(page.getByRole('option',{ name:'Give final price approval' })).toHaveCount(1)
   await expect(page.getByRole('button',{ name:'Counter concession',exact:true })).toHaveCount(0)
   status = 'pending_director_approval'
   await page.route(url => url.pathname === '/api/workspace',route => {
@@ -257,6 +258,8 @@ test('the Director can issue a counteroffer and the client sees the response con
   await form.getByRole('button',{ name:'Send counteroffer to client' }).click()
   expect((await sent).postDataJSON()).toMatchObject({ action:'director_counteroffer',amount:'85000.00' })
   await expect(page.getByText('Hall 7 can offer ₦85,000.')).toBeVisible()
+  await page.getByRole('combobox',{ name:'Action' }).selectOption({ label:'Give final price approval' })
+  await expect(page.getByText('Price for approval')).toContainText('₦85,000.00')
 
   for (const role of ['hod','ia'] as const) {
     await signInFixture(page,baseURL!,role)

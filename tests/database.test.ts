@@ -210,7 +210,7 @@ test('only the Director approves or sends counteroffers and the client replies t
   )).rows[0]!.counteroffer_token
   expect((await db.query("SELECT user_id FROM notifications WHERE entity='concession' AND body LIKE '%counteroffer proposed'")).rows)
     .toEqual(expect.arrayContaining([{ user_id:ids.ia },{ user_id:ids.hod },{ user_id:ids.customer }]))
-  await expect(concession('director','director_approve')).rejects.toThrow('Wait for the client')
+  await expect(concession('director','director_approve',{ amount:88 })).rejects.toThrow('The price has changed')
   await expect(concession('customer','customer_counteroffer_accept',{ recordId:oldToken })).rejects.toThrow('has changed')
   await expect(concession('other','customer_counteroffer_accept',{ recordId:current })).rejects.toThrow()
   await concession('customer','customer_counteroffer_accept',{ recordId:current })
@@ -222,6 +222,42 @@ test('only the Director approves or sends counteroffers and the client replies t
   expect(approvals.rows[0]?.count).toBe(1)
   const result = await db.query<{ stage:string; final_price:string }>('SELECT stage,final_price FROM property_transactions WHERE id=$1',[sale])
   expect(result.rows[0]).toEqual({ stage:'application', final_price:'90.00' })
+})
+
+test('the same concession stays open through revised offers and approval only advances an accepted price', async () => {
+  const registered = await execute('ia','SELECT erp_register_portal_prospect($1) AS result',[{
+    projectId:project, fullName:'Customer Example', email:'customer@test.invalid', phone:'08011112222',
+    propertyType:'Land', leadSource:'Call',
+  }])
+  const target = (registered.rows[0] as { result:{ transaction:{ id:string } } }).result.transaction.id
+  const change = (role:string, command:string, payload = {}) =>
+    execute(role,'SELECT erp_concession($1,$2,$3) AS id',[target,command,payload])
+  const state = async () => (await db.query('SELECT stage,concession_status,final_price FROM property_transactions WHERE id=$1',[target])).rows[0]
+  const initial = await change('ia','submit',{ amount:80,reason:'First proposal from the client' })
+  await change('director','director_approve',{ amount:80 })
+  expect(await state()).toMatchObject({ stage:'concession',concession_status:'awaiting_customer_acceptance',final_price:null })
+  await change('customer','customer_decline')
+  expect(await state()).toMatchObject({ stage:'concession',concession_status:'returned_for_clarification',final_price:null })
+  await expect(execute('customer','SELECT erp_sales_action($1,$2,$3)',[target,'accept_standard',{}])).rejects.toThrow()
+  expect((await change('ia','resubmit',{ amount:81,reason:'Revised after the client declined' })).rows).toEqual(initial.rows)
+  await change('hod','hod_forward')
+  await change('director','director_counteroffer',{ amount:90 })
+  const old = await db.query<{ counteroffer_token:string }>(
+    'SELECT counteroffer_token FROM concession_requests WHERE transaction_id=$1',[target],
+  )
+  expect((await change('ia','resubmit',{ amount:82,reason:'New proposal received by the advisor' })).rows).toEqual(initial.rows)
+  await expect(change('customer','customer_counteroffer_accept',{ recordId:old.rows[0]!.counteroffer_token })).rejects.toThrow()
+  await change('hod','hod_forward')
+  await change('director','director_reject')
+  expect(await state()).toMatchObject({ stage:'concession',concession_status:'returned_for_clarification',final_price:null })
+  await change('ia','resubmit',{ amount:83,reason:'Client can increase their offer again' })
+  await change('hod','hod_forward')
+  await change('director','director_counteroffer',{ amount:85 })
+  await change('director','director_approve',{ amount:85 })
+  expect(await state()).toMatchObject({ stage:'concession',concession_status:'awaiting_customer_acceptance',final_price:null })
+  await expect(change('customer','customer_accept',{ amount:80 })).rejects.toThrow('The approved price has changed')
+  await change('customer','customer_accept',{ amount:85 })
+  expect(await state()).toMatchObject({ stage:'application',concession_status:'customer_accepted',final_price:'85.00' })
 })
 
 test('requires a reviewed application before the IA issues the offer and activates the client account after payment', async () => {

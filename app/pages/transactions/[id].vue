@@ -31,6 +31,12 @@ const otherActions = computed(() => choices.value.filter(action => action.comman
 const selection = ref('')
 const selected = computed(() => choices.value.find(action => (action.recordId ?? '') + action.command === selection.value))
 const counterofferOpen = computed(() => selected.value?.command === 'director_counteroffer')
+const approvalPrice = computed(() => {
+  const item = data.value?.concession
+  return item?.status === 'counteroffer_proposed' || item?.counteroffer_reply === 'accepted'
+    ? item.counteroffer_amount ?? item.proposed_amount
+    : item?.proposed_amount
+})
 const counterofferForm = ref<HTMLFormElement>()
 const counterofferButton = ref<HTMLButtonElement>()
 const feedback = ref('')
@@ -109,7 +115,10 @@ async function uploadAttachment(file:File,bucket:string) {
 
 async function submit() {
   const action = selected.value
-  if (!action || busy.value || !window.confirm(action.label + '?')) return
+  if (!action || busy.value) return
+  const price = action.command === 'director_approve' ? approvalPrice.value
+    : ['customer_accept','customer_decline'].includes(action.command) ? data.value?.concession?.approved_amount : undefined
+  if (!window.confirm(action.label + (price == null ? '' : ' of ' + formatNaira(price)) + '?')) return
   busy.value = true
   feedback.value = ''
   try {
@@ -118,7 +127,7 @@ async function submit() {
       passport.value ? uploadAttachment(passport.value,'application-documents') : undefined,
     ])
     const body = {
-      comment: form.comment || undefined, amount: form.amount || undefined,
+      comment: form.comment || undefined, amount: price == null ? form.amount || undefined : String(price),
       reason: form.reason || undefined, terms: form.terms || undefined, title: form.title || undefined,
       reference: form.reference || undefined, paymentType: form.paymentType, path, passportPath,
       clientEmail: action.command === 'application_open' ? form.clientEmail || undefined : undefined,
@@ -261,7 +270,7 @@ function label(value: string) {
         <p v-if="data.concession.reason">{{ data.concession.reason }}</p>
         <p v-if="data.concession.hod_remarks">HOD remarks · {{ data.concession.hod_remarks }}</p>
         <p v-if="auth.role === 'director' && ['submitted_to_hod', 'under_hod_review'].includes(data.concession.status)">
-          The HOD must forward this concession before you can send a counteroffer.
+          You can approve the proposed price now. The HOD must forward this concession before you can send a counteroffer.
         </p>
         <div v-if="counterofferAction && !counterofferOpen">
           <button ref="counterofferButton" class="button" type="button" :disabled="busy" @click="openCounteroffer">
@@ -299,6 +308,9 @@ function label(value: string) {
             :value="(action.recordId ?? '') + action.command">{{ action.label }}</option>
         </select></label>
         <template v-if="selected">
+          <p v-if="selected.command === 'director_approve' && approvalPrice != null">
+            Price for approval <strong>{{ formatNaira(approvalPrice) }}</strong>
+          </p>
           <label v-if="selected.amount">Amount (₦) <NairaInput :key="selection" v-model="form.amount" required /></label>
           <label v-if="selected.reason">Reason <textarea v-model="form.reason" maxlength="2000" required /></label>
           <label v-if="selected.comment">{{ selected.command === 'application_return' ? 'Correction request for the customer'

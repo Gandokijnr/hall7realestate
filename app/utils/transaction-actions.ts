@@ -53,7 +53,6 @@ export function transactionActions(data: TransactionDetail, role: RoleKey): Acti
   const { sale, concession, application, offer, payments, agreement } = data
   const actions: Action[] = []
   const canAcceptStandard = sale.stage === 'prospect'
-    || (sale.stage === 'concession' && ['rejected','customer_declined'].includes(concession?.status ?? ''))
   const canSubmitKyc = !!application && ['draft','correction_requested'].includes(application.status)
     && (sale.stage === 'application' || !!offer?.issued_at)
   if (role === 'ia') {
@@ -63,11 +62,12 @@ export function transactionActions(data: TransactionDetail, role: RoleKey): Acti
     }
     if ((sale.stage === 'prospect' && !concession)
       || (sale.stage === 'application' && sale.application_status === 'draft')
-      || (sale.stage === 'offer_letter' && !offer)
-      || (sale.stage === 'concession' && ['rejected','customer_declined'].includes(concession?.status ?? ''))) {
+      || (sale.stage === 'offer_letter' && !offer)) {
       actions.push({ command: 'submit_concession', label: 'Start customer-requested negotiation', amount: true, reason: true, comment: true })
     }
-    if (concession?.status === 'returned_for_clarification') actions.push({ command: 'resubmit', label: 'Resubmit concession', concession: true, amount: true, reason: true, comment: true })
+    if (sale.stage === 'concession' && ['returned_for_clarification','counteroffer_proposed'].includes(concession?.status ?? '')) {
+      actions.push({ command: 'resubmit', label: 'Send a revised price to the HOD', concession: true, amount: true, reason: true, comment: true })
+    }
     if (sale.stage === 'application' && !application) actions.push({ command:'application_open',label:'Send application form to client' })
     if (sale.stage === 'offer_letter' && sale.application_status === 'reviewed') {
       actions.push({ command:offer ? 'offer_reissue' : 'offer_issue',label:offer ? 'Generate revised offer letter' : 'Generate offer letter',terms:true })
@@ -84,13 +84,16 @@ export function transactionActions(data: TransactionDetail, role: RoleKey): Acti
     actions.push({ command: 'hod_forward', label: 'Forward to Director', concession: true, comment: true },
       { command: 'hod_return', label: 'Return for clarification', concession: true, comment: true })
   }
-  if (role === 'director' && ['pending_director_approval','counteroffer_proposed'].includes(concession?.status ?? '')) {
-    if (concession?.status === 'pending_director_approval') {
+  if (role === 'director' && sale.stage === 'concession') {
+    const status = concession?.status ?? ''
+    if (['submitted_to_hod','under_hod_review','pending_director_approval','counteroffer_proposed','returned_for_clarification'].includes(status)) {
       actions.push({ command:'director_approve',label:'Give final price approval',concession:true,comment:true })
     }
-    actions.push({ command: 'director_reject', label: 'Reject concession', concession: true, comment: true },
-      { command: 'director_counteroffer', label: 'Send counteroffer to client', concession: true, amount: true, comment: true },
-      { command: 'director_return', label: 'Return for clarification', concession: true, comment: true })
+    if (['pending_director_approval','counteroffer_proposed'].includes(status)) {
+      actions.push({ command: 'director_reject', label: 'Reject this price and return to the advisor', concession: true, comment: true },
+        { command: 'director_counteroffer', label: 'Send counteroffer to client', concession: true, amount: true, comment: true },
+        { command: 'director_return', label: 'Return for clarification', concession: true, comment: true })
+    }
   }
   if (role === 'customer') {
     if (canAcceptStandard) {

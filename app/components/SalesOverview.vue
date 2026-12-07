@@ -61,6 +61,7 @@ const metricLabels: Record<string,string> = {
   counteroffers_awaiting_reply:'Counteroffers awaiting client reply',
   proposed_concession_value:'Total proposed discounts',
   approved_concession_value:'Total approved discounts',
+  rejected_concessions:'Prices rejected by Director',
   pending_documentation:'Investment documents pending',
   outstanding:'Outstanding balance',
 }
