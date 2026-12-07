@@ -76,7 +76,8 @@ export function transactionActions(data: TransactionDetail, role: RoleKey): Acti
     if (sale.stage === 'offer_letter' && offer?.status === 'issued') {
       actions.push({ command:'offer_record_signature',label:'Record signed paper offer',recordId:offer.id,bucket:'signed-offer-letters' })
     }
-    if (canSubmitKyc) actions.push({ command:'kyc_record',label:'Record signed client KYC',bucket:'application-documents' })
+    if (canSubmitKyc && sale.stage === 'application') actions.push({ command:'application_save_draft',label:'Save application draft' })
+    if (canSubmitKyc) actions.push({ command:'kyc_record',label:'Submit application from signed client copy',bucket:'application-documents' })
     if (sale.stage === 'sales_agreement' && (!agreement || ['draft','returned'].includes(agreement.status))) {
       actions.push({ command: 'agreement_submit', label: 'Complete and submit sales agreement form', comment: true })
     }

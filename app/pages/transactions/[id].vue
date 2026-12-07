@@ -28,13 +28,15 @@ const { data, status, error, refresh } = await useLazyAsyncData(endpoint + '-' +
 const choices = computed(() => data.value ? transactionActions(data.value, auth.role) : [])
 const counterofferAction = computed(() => choices.value.find(action => action.command === 'director_counteroffer'))
 const directorApproval = computed(() => choices.value.find(action => action.command === 'director_approve'))
+const advisorDraft = computed(() => choices.value.find(action => action.command === 'application_save_draft'))
 const applicationHandoff = computed(() => data.value?.identity?.email
   ? choices.value.find(action => action.command === 'application_open') : undefined)
 const otherActions = computed(() => choices.value.filter(action =>
-  !['director_counteroffer','director_approve'].includes(action.command) && action !== applicationHandoff.value))
+  !['director_counteroffer','director_approve','application_save_draft'].includes(action.command) && action !== applicationHandoff.value))
 const selection = ref('')
 const selected = computed(() => choices.value.find(action => (action.recordId ?? '') + action.command === selection.value))
 const counterofferOpen = computed(() => selected.value?.command === 'director_counteroffer')
+const advisorDraftOpen = computed(() => selected.value?.command === 'application_save_draft')
 const approvalPrice = computed(() => {
   const item = data.value?.concession
   if (item?.status === 'awaiting_customer_acceptance') return item.approved_amount
@@ -45,7 +47,10 @@ const approvalPrice = computed(() => {
 const counterofferForm = ref<HTMLFormElement>()
 const counterofferButton = ref<HTMLButtonElement>()
 const approvalButton = ref<HTMLButtonElement>()
+const applicationAddress = ref<HTMLInputElement>()
+const advisorDraftButton = ref<HTMLButtonElement>()
 const feedback = ref('')
+const draftFeedback = ref('')
 const busy = ref(false)
 const attaching = ref<File>()
 const passport = ref<File>()
@@ -90,6 +95,14 @@ async function cancelCounteroffer() {
   counterofferButton.value?.focus()
 }
 
+async function showAdvisorDraft(open: boolean) {
+  if (open) draftFeedback.value = ''
+  selection.value = open ? 'application_save_draft' : ''
+  await nextTick()
+  if (open) applicationAddress.value?.focus()
+  else advisorDraftButton.value?.focus()
+}
+
 if (route.query.action === 'counteroffer') {
   let openedFromLink = false
   watchEffect(() => {
@@ -128,15 +141,16 @@ async function submit() {
 
 async function submitAction(action: typeof selected.value, clientAgreed = false) {
   if (!action || busy.value) return
+  const message = action.command === 'application_save_draft' ? draftFeedback : feedback
   const price = action.command === 'director_approve' ? approvalPrice.value
     : ['customer_accept','customer_decline'].includes(action.command) ? data.value?.concession?.approved_amount : undefined
   if (clientAgreed && price == null) return
   const confirmation = clientAgreed
     ? 'Approve ' + formatNaira(price) + ' and move to Application? Confirm that the client has agreed to this price.'
     : action.label + (price == null ? '' : ' of ' + formatNaira(price)) + '?'
-  if (!window.confirm(confirmation)) return
+  if (action.command !== 'application_save_draft' && !window.confirm(confirmation)) return
   busy.value = true
-  feedback.value = ''
+  message.value = ''
   try {
     const [path,passportPath] = await Promise.all([
       action.bucket && attaching.value ? uploadAttachment(attaching.value,action.bucket) : undefined,
@@ -149,6 +163,10 @@ async function submitAction(action: typeof selected.value, clientAgreed = false)
       clientEmail: action.command === 'application_open' ? form.clientEmail || undefined : undefined,
       recordId: action.command === 'payment_verify' ? paymentId.value : action.recordId, version: data.value?.agreement?.version,
       application: ['application_submit','kyc_record'].includes(action.command) ? form : undefined,
+      applicationDraft: action.command === 'application_save_draft' ? {
+        address: form.address, idType: form.idType, idNumber: form.idNumber, kinName: form.kinName,
+        kinPhone: form.kinPhone, kinRelationship: form.kinRelationship, arrangement: form.arrangement,
+      } : undefined,
     }
     if (action.command === 'submit_concession') {
       await request('/api/concessions', { method: 'POST', body: {
@@ -164,11 +182,14 @@ async function submitAction(action: typeof selected.value, clientAgreed = false)
     selection.value = ''
     await refresh()
     await nextTick()
-    feedback.value = 'Transaction updated.'
+    message.value = action.command === 'application_save_draft'
+      ? 'Application draft saved. The client can review and submit it in their portal.'
+      : 'Transaction updated.'
+    if (action.command === 'application_save_draft') advisorDraftButton.value?.focus()
   } catch (error) {
     const response = error && typeof error === 'object' && 'data' in error
       ? error.data as { data?:{ detail?:string } } | undefined : undefined
-    feedback.value = response?.data?.detail ?? (error instanceof Error ? error.message : 'The action could not be completed.')
+    message.value = response?.data?.detail ?? (error instanceof Error ? error.message : 'The action could not be completed.')
   } finally {
     busy.value = false
   }
@@ -226,7 +247,7 @@ function label(value: string) {
       <p>{{ [data.sale.property_projects?.location, data.prospect?.interested_unit, data.prospect?.area_sqm && data.prospect.area_sqm + ' m²'].filter(Boolean).join(' · ') }}</p>
       <p class="transaction-stage">Current stage <strong>{{ saleStages[data.sale.stage as keyof typeof saleStages] || label(data.sale.stage) }}</strong></p>
       <nav v-if="otherActions.length || counterofferAction || directorApproval || data.application || data.offer || data.payments.length || data.agreement || data.documents.length" class="actions" aria-label="Transaction sections">
-        <a v-if="otherActions.length && !counterofferOpen" href="#transaction-actions">Available actions</a>
+        <a v-if="otherActions.length && !counterofferOpen && !advisorDraftOpen" href="#transaction-actions">Available actions</a>
         <a v-if="counterofferAction || directorApproval" href="#transaction-concession">Concession decision</a>
         <a v-if="data.application" href="#client-kyc">Application and KYC</a>
         <a v-if="data.offer" href="#client-offer">Offer letter</a>
@@ -324,7 +345,7 @@ function label(value: string) {
         <a v-if="data.payments.length" href="#client-payments">Payments and receipts</a>
       </nav>
     </section>
-    <section v-if="otherActions.length && !counterofferOpen" id="transaction-actions" class="panel stack">
+    <section v-if="otherActions.length && !counterofferOpen && !advisorDraftOpen" id="transaction-actions" class="panel stack">
       <h2>Available actions</h2>
       <p>Choose what you want to do at this stage.</p>
       <form class="stack" @submit.prevent="submit">
@@ -392,6 +413,28 @@ function label(value: string) {
 
     <section v-if="data.application" id="client-kyc" class="panel stack">
       <h2>Application and KYC</h2>
+      <p v-if="draftFeedback" role="status">{{ draftFeedback }}</p>
+      <div v-if="advisorDraft && !advisorDraftOpen">
+        <button ref="advisorDraftButton" class="button" type="button" :disabled="busy" @click="showAdvisorDraft(true)">
+          Fill application for client
+        </button>
+      </div>
+      <form v-if="advisorDraftOpen" class="stack" aria-label="Client application draft" @submit.prevent="submit">
+        <p>Enter the details the client provided. They can review the draft, add their documents and submit it in their portal.</p>
+        <div class="cards">
+          <label>Residential address <input ref="applicationAddress" v-model="form.address" maxlength="300"></label>
+          <label>Identification type <input v-model="form.idType" maxlength="80"></label>
+          <label>Identification number <input v-model="form.idNumber" maxlength="100"></label>
+          <label>Next of kin <input v-model="form.kinName" maxlength="150"></label>
+          <label>Next of kin phone <input v-model="form.kinPhone" maxlength="30"></label>
+          <label>Relationship <input v-model="form.kinRelationship" maxlength="100"></label>
+          <label>Payment arrangement <input v-model="form.arrangement" maxlength="300"></label>
+        </div>
+        <div class="actions">
+          <button class="button" :disabled="busy">Save application draft</button>
+          <button type="button" :disabled="busy" @click="showAdvisorDraft(false)">Cancel</button>
+        </div>
+      </form>
       <div v-if="auth.role === 'ia' && data.identity?.email">
         <button class="button" type="button" @click="copyApplicationLink">Copy application link</button>
       </div>

@@ -4,7 +4,7 @@ import { positiveNaira } from '../../../utils/naira-schema'
 const text = (limit: number) => z.string().trim().min(1).max(limit)
 const action = z.object({
   command: z.enum(['accept_standard','record_standard_acceptance','record_approved_price_acceptance',
-    'application_open','application_submit','kyc_record','application_review','application_return',
+    'application_open','application_save_draft','application_submit','kyc_record','application_review','application_return',
     'offer_issue','offer_reissue','offer_accept','offer_decline','offer_record_signature','payment_submit','payment_verify','client_file_open','agreement_submit',
     'agreement_admin_sign','agreement_admin_return','agreement_finance_sign','agreement_finance_return',
     'investment_prepare','investment_ready','investment_issue','investment_correction','handover_record','transfer_record']),
@@ -13,6 +13,11 @@ const action = z.object({
   amount: positiveNaira.optional(),
   clientEmail: z.email().max(254).optional(),
   reference: text(120).optional(), paymentType: z.enum(['full','installment']).optional(),
+  applicationDraft: z.object({
+    address: z.string().trim().max(300), idType: z.string().trim().max(80), idNumber: z.string().trim().max(100),
+    kinName: z.string().trim().max(150), kinPhone: z.string().trim().max(30), kinRelationship: z.string().trim().max(100),
+    arrangement: z.string().trim().max(300),
+  }).optional(),
   application: z.object({
     address: text(300), idType: text(80), idNumber: text(100), kinName: text(150), kinPhone: text(30),
     kinRelationship: text(100), signature: text(150), arrangement: z.string().trim().max(300),
@@ -24,8 +29,13 @@ export default defineEventHandler(async (event) => {
   const { sale, client } = await requireSale(event)
   const input = action.safeParse(await readBody(event))
   if (!input.success) throw createError({ statusCode: 400, statusMessage: 'Check the action and required fields' })
-  const { command, ...payload } = input.data
-  const { data, error } = await client.rpc('erp_sales_action', { target: sale.id, command, payload })
+  const { command, applicationDraft, ...payload } = input.data
+  if (command === 'application_save_draft' && !applicationDraft) {
+    throw createError({ statusCode: 400, statusMessage: 'Application details are required' })
+  }
+  const { data, error } = command === 'application_save_draft'
+    ? await client.rpc('erp_save_application_draft', { target: sale.id, payload: applicationDraft })
+    : await client.rpc('erp_sales_action', { target: sale.id, command, payload })
   if (error) throw createError({ statusCode: error.code === '42501' ? 403 : 409,
     statusMessage:'Action rejected for this transaction',
     data:error.code === 'P0001' ? { detail:command === 'record_approved_price_acceptance'

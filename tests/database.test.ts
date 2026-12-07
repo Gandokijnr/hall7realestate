@@ -292,6 +292,15 @@ test('requires a reviewed application before the IA issues the offer and activat
   await action('ia','application_open')
   expect((await db.query('SELECT agreed_price,status FROM application_forms WHERE transaction_id=$1',[sale])).rows)
     .toEqual([{ agreed_price:'85.00',status:'draft' }])
+  const draft = { address:'Ibadan', idType:'Passport', idNumber:'TEST', kinName:'Test Person',
+    kinPhone:'08033334444', kinRelationship:'Sibling', arrangement:'' }
+  for (const role of ['another','customer','admin_officer']) {
+    await expect(execute(role,'SELECT erp_save_application_draft($1,$2)',[sale,draft])).rejects.toThrow()
+  }
+  await execute('ia','SELECT erp_save_application_draft($1,$2)',[sale,{ ...draft,idNumber:'' }])
+  expect((await db.query(
+    'SELECT address,id_number,declaration_accepted,signature_name,status FROM application_forms WHERE transaction_id=$1',[sale])).rows)
+    .toEqual([{ address:'Ibadan',id_number:null,declaration_accepted:false,signature_name:null,status:'draft' }])
   const application = { address:'Ibadan',idType:'Passport',idNumber:'TEST',kinName:'Test Person',kinPhone:'08033334444',
     kinRelationship:'Sibling',signature:'Customer Example',declaration:true }
   await expect(action('customer','application_submit',{ application })).rejects.toThrow('Attach the passport and KYC as separate files')
@@ -299,6 +308,7 @@ test('requires a reviewed application before the IA issues the offer and activat
   const passportPath = sale+'/'+ids.customer+'/passport.pdf'
   await db.query("INSERT INTO storage.objects VALUES('application-documents',$1),('application-documents',$2)",[kycPath,passportPath])
   await action('customer','application_submit',{ application,path:kycPath,passportPath })
+  await expect(execute('ia','SELECT erp_save_application_draft($1,$2)',[sale,draft])).rejects.toThrow('must be open for editing')
   await expect(action('ia','offer_issue',{ terms:'Test terms' })).rejects.toThrow()
   await action('admin_officer','application_review')
   await expect(action('admin_officer','offer_issue',{ terms:'Test terms' })).rejects.toThrow()

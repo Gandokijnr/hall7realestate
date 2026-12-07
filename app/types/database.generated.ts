@@ -1426,6 +1426,7 @@ export type Database = {
       erp_prospect_portal_contact: { Args: { target: string }; Returns: Json }
       erp_role: { Args: Record<never, never>; Returns: string }
       erp_sales_action: { Args: { target: string; command: string; payload: Json }; Returns: Json }
+      erp_save_application_draft: { Args: { target: string; payload: Json }; Returns: Json }
       erp_send_memo: { Args: { to_user: string; thread: string; title: string; message: string }; Returns: string }
       erp_set_offer_bank: { Args: { bank_name: string; account_name: string; account_number: string }; Returns: undefined }
       erp_set_payment_policy: { Args: { policy: string }; Returns: undefined }

@@ -205,6 +205,40 @@ test('Administration sees a new prospect alert at the top of its workspace', asy
   await expect(registrations.getByRole('link',{ name:'Open prospect' })).toHaveAttribute('href',/\/transactions\//)
 })
 
+test('an advisor can save client-provided details for the client to review and submit', async ({ page,baseURL }) => {
+  const id = '00000000-0000-4000-8000-000000000111'
+  let address = ''
+  await page.route('**/api/transactions/' + id,route => route.fulfill({ json:{
+    sale:{ id,reference_number:'TRX-2026-01',stage:'application',standard_price:100000,final_price:85000,application_status:'draft',
+      advisor_id:'00000000-0000-4000-8000-000000000101',property_projects:{ name:'Oak Court',location:'Abuja' } },
+    application:{ id,status:'draft',full_name:'Tobi Lawal',email:'tobi@example.test',address },
+    payments:[],documents:[],history:[],activity:[],verified:0,balance:null,
+  } }))
+  await page.route('**/api/transactions/' + id + '/action', async route => {
+    const payload = route.request().postDataJSON()
+    expect(payload.command).toBe('application_save_draft')
+    expect(payload.application).toBeUndefined()
+    address = payload.applicationDraft.address
+    await route.fulfill({ json:{ ok:true } })
+  })
+  await signInFixture(page,baseURL!,'ia')
+  await page.goto('/transactions/' + id)
+  const fill = page.getByRole('button',{ name:'Fill application for client' })
+  await fill.click()
+  const editor = page.getByRole('form',{ name:'Client application draft' })
+  await expect(editor.getByLabel('Residential address')).toBeFocused()
+  await expect(page.getByRole('combobox',{ name:'Action' })).toHaveCount(0)
+  await editor.getByLabel('Residential address').fill('12 Market Road')
+  await editor.getByRole('button',{ name:'Save application draft' }).click()
+  await expect(page.getByText('Application draft saved.')).toBeVisible()
+  await signInFixture(page,baseURL!,'customer')
+  await page.goto('/transactions/' + id)
+  await expect(fill).toHaveCount(0)
+  await page.getByRole('combobox',{ name:'Action' }).selectOption({ label:'Submit application and KYC' })
+  await expect(page.getByLabel('Residential address')).toHaveValue('12 Market Road')
+  await expect(page.getByLabel('Signature (full name)')).toBeEmpty()
+})
+
 test('the Director can counter, approve the agreed price, and hand off the application to the IA', async ({ page,baseURL }) => {
   const id = '00000000-0000-4000-8000-000000000111'
   let status = 'pending_director_approval'
