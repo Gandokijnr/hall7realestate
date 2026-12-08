@@ -5,7 +5,7 @@ definePageMeta({ middleware:'workspace', layout:'workspace' })
 if (useAuthStore().role !== 'admin_officer') throw createError({ statusCode:403 })
 
 interface ClientFolder {
-  clientId: string
+  reference: string | null
   clientName: string
   transactions: { id:string; reference:string; stage:keyof typeof saleStages; project:string; company:string }[]
 }
@@ -39,13 +39,13 @@ onMounted(() => { if (clientId.value) void lookup() })
     <section class="panel stack">
       <h1>Client folder</h1>
       <form class="stack" @submit.prevent="lookup">
-        <label>Client ID <input v-model.trim="clientId" required maxlength="14" placeholder="H7-00000000001"></label>
+        <label>Offer reference <input v-model.trim="clientId" required maxlength="80" placeholder="H7/ADMS/ADM/OFFER/12/2026/0042"></label>
         <div><button class="button" :disabled="loading">{{ loading ? 'Searching…' : 'Find client' }}</button></div>
       </form>
       <p v-if="error" role="alert">{{ error }}</p>
     </section>
     <section v-if="folder" class="panel stack">
-      <h2>{{ folder.clientName }} · {{ folder.clientId }}</h2>
+      <h2>{{ folder.clientName }}<template v-if="folder.reference"> · {{ folder.reference }}</template></h2>
       <div class="table-wrap">
         <table>
           <thead><tr><th>Transaction</th><th>Company</th><th>Project</th><th>Stage</th></tr></thead>

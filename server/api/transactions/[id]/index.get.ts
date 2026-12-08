@@ -39,7 +39,7 @@ export default defineEventHandler(async (event) => {
     investments,
     customer ? null : client.from('transaction_stage_history').select('id,from_stage,to_stage,performed_by_role,created_at')
       .eq('transaction_id', sale.id).order('created_at', { ascending: false }),
-    client.from('client_files').select('id,opened_at,client_accounts(account_number)').eq('transaction_id',sale.id).maybeSingle(),
+    client.from('client_files').select('id,opened_at').eq('transaction_id',sale.id).maybeSingle(),
     admin.from('property_allocation_maps').select('id,plot,street,version').eq('transaction_id',sale.id)
       .order('version',{ ascending:false }).limit(1).maybeSingle(),
   ])
@@ -105,7 +105,12 @@ export default defineEventHandler(async (event) => {
       admin_comments: customer ? undefined : agreementData.admin_comments,
       finance_comments: customer ? undefined : agreementData.finance_comments,
     } : null,
-    documents: documents.data, history: history?.data ?? [],clientFile:clientFile.data,allocationMap:allocationMap.data,
+    documents: documents.data, history: history?.data ?? [],
+    clientFile:clientFile.data ? {
+      ...clientFile.data,
+      reference:offer.data?.find(letter => letter.status === 'customer_accepted')?.offer_reference ?? null,
+    } : null,
+    allocationMap:allocationMap.data,
     activity: [
       ...(activity?.data ?? []),
       ...(negotiations?.data ?? []).map(entry => ({

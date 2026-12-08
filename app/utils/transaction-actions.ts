@@ -40,7 +40,7 @@ export interface TransactionDetail {
   activity: { action: string; user_role: string | null; created_at: string; comment?: string; amount?: number | null }[]
   verified: number
   balance: number | null
-  clientFile:{ id:string; opened_at:string; client_accounts:{ account_number:string } | null } | null
+  clientFile:{ id:string; opened_at:string; reference:string | null } | null
   allocationMap?: { id:string; plot:string; street:string; version:number } | null
 }
 

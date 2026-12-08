@@ -393,8 +393,8 @@ test('an application submitted by the customer enables offer issuance and verifi
   await expect(action('ia','offer_issue',{ terms:'Test terms' })).rejects.toThrow('Set the company payment account')
   await execute('super_admin','SELECT erp_set_offer_bank($1,$2,$3)',['Example Bank','Hall 7','0012345678'])
   await action('ia','offer_issue',{ terms:'Test terms' })
-  const issued = (await db.query<{ id:string; area_sqm:string; unit_count:number | null; payment_account:{ account_number:string } }>(
-    'SELECT id,area_sqm,unit_count,payment_account FROM offer_letters WHERE transaction_id=$1',[sale],
+  const issued = (await db.query<{ id:string; offer_reference:string; area_sqm:string; unit_count:number | null; payment_account:{ account_number:string } }>(
+    'SELECT id,offer_reference,area_sqm,unit_count,payment_account FROM offer_letters WHERE transaction_id=$1',[sale],
   )).rows[0]!
   expect(issued.area_sqm).toBe('500.00')
   expect(issued.unit_count).toBeNull()
@@ -439,6 +439,12 @@ test('an application submitted by the customer enables offer issuance and verifi
   expect((await execute('other','SELECT id FROM client_files WHERE transaction_id=$1',[sale])).rows).toHaveLength(0)
   const folder = 'SELECT erp_client_folder($1) AS folder'
   await expect(execute('other',folder,['H7-00000000001'])).rejects.toThrow('Client folder access forbidden')
+  await expect(execute('other',folder,[issued.offer_reference])).rejects.toThrow('Client folder access forbidden')
+  expect((await execute('admin_officer',folder,[issued.offer_reference])).rows[0]).toMatchObject({
+    folder:{ reference:issued.offer_reference, transactions:expect.arrayContaining([
+      expect.objectContaining({ id:sale,reference:issued.offer_reference }),
+    ]) },
+  })
   await expect(execute('finance_officer','SELECT erp_private.erp_sales_action($1,$2,$3)',
     [sale,'agreement_finance_sign',{ version:1 }])).rejects.toThrow(/permission denied/)
   const stepOne = (await db.query<{ id:string }>(`INSERT INTO property_projects

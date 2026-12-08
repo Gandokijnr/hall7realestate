@@ -437,9 +437,9 @@ function label(value: string) {
 
     <section v-if="data.clientFile" :class="panel">
       <h2>Digital client folder</h2>
-      <p v-if="data.clientFile.client_accounts"><strong>Hall 7 client account {{ data.clientFile.client_accounts.account_number }}</strong></p>
-      <NuxtLink v-if="auth.role === 'admin_officer' && data.clientFile.client_accounts"
-        :to="{ path:'/dashboard/client-folder', query:{ clientId:data.clientFile.client_accounts.account_number } }">View all client transactions</NuxtLink>
+      <p v-if="data.clientFile.reference"><strong>{{ data.clientFile.reference }}</strong></p>
+      <NuxtLink v-if="auth.role === 'admin_officer' && data.clientFile.reference"
+        :to="{ path:'/dashboard/client-folder', query:{ clientId:data.clientFile.reference } }">View all client transactions</NuxtLink>
       <p>Opened {{ formatDateTime(data.clientFile.opened_at) }}</p>
       <nav class="flex flex-wrap items-center gap-4" aria-label="Client folder records">
         <a v-if="data.offer" href="#client-offer">Offer letter</a>
