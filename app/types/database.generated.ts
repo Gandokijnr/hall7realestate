@@ -28,9 +28,9 @@ export type Database = {
           updated_at: string
           supporting_path: string | null
           customer_correction: string | null
+          passport_path: string | null
           kyc_details: Json
           advisor_signed_copy: boolean
-          passport_path: string | null
         }
         Insert: {
           id?: string
@@ -55,9 +55,9 @@ export type Database = {
           updated_at?: string
           supporting_path?: string | null
           customer_correction?: string | null
+          passport_path?: string | null
           kyc_details?: Json
           advisor_signed_copy?: boolean
-          passport_path?: string | null
         }
         Update: {
           id?: string
@@ -82,9 +82,9 @@ export type Database = {
           updated_at?: string
           supporting_path?: string | null
           customer_correction?: string | null
+          passport_path?: string | null
           kyc_details?: Json
           advisor_signed_copy?: boolean
-          passport_path?: string | null
         }
         Relationships: [
           { foreignKeyName: "application_forms_submitted_by_fkey"; columns: ["submitted_by"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
@@ -778,13 +778,13 @@ export type Database = {
           created_at: string
           signed_offer_path: string | null
           acceptance_method: string | null
-          issuer_name: string | null
-          signer_name: string | null
           area_sqm: number | null
           property_location: string | null
           property_type: string | null
           unit_count: number | null
           payment_account: Json | null
+          issuer_name: string | null
+          signer_name: string | null
         }
         Insert: {
           id?: string
@@ -805,13 +805,13 @@ export type Database = {
           created_at?: string
           signed_offer_path?: string | null
           acceptance_method?: string | null
-          issuer_name?: string | null
-          signer_name?: string | null
           area_sqm?: number | null
           property_location?: string | null
           property_type?: string | null
           unit_count?: number | null
           payment_account?: Json | null
+          issuer_name?: string | null
+          signer_name?: string | null
         }
         Update: {
           id?: string
@@ -832,13 +832,13 @@ export type Database = {
           created_at?: string
           signed_offer_path?: string | null
           acceptance_method?: string | null
-          issuer_name?: string | null
-          signer_name?: string | null
           area_sqm?: number | null
           property_location?: string | null
           property_type?: string | null
           unit_count?: number | null
           payment_account?: Json | null
+          issuer_name?: string | null
+          signer_name?: string | null
         }
         Relationships: [
           { foreignKeyName: "offer_letters_issued_by_fkey"; columns: ["issued_by"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
@@ -1029,6 +1029,42 @@ export type Database = {
         }
         Relationships: [
           { foreignKeyName: "profiles_system_role_fkey"; columns: ["system_role"]; isOneToOne: false; referencedRelation: "roles"; referencedColumns: ["key"] },
+        ]
+      }
+      property_allocation_maps: {
+        Row: {
+          id: string
+          transaction_id: string
+          version: number
+          plot: string
+          street: string
+          file_path: string
+          recorded_by: string
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          transaction_id: string
+          version: number
+          plot: string
+          street: string
+          file_path: string
+          recorded_by: string
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          transaction_id?: string
+          version?: number
+          plot?: string
+          street?: string
+          file_path?: string
+          recorded_by?: string
+          created_at?: string
+        }
+        Relationships: [
+          { foreignKeyName: "property_allocation_maps_recorded_by_fkey"; columns: ["recorded_by"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
+          { foreignKeyName: "property_allocation_maps_transaction_id_fkey"; columns: ["transaction_id"]; isOneToOne: false; referencedRelation: "property_transactions"; referencedColumns: ["id"] },
         ]
       }
       property_projects: {
@@ -1424,7 +1460,9 @@ export type Database = {
     Functions: {
       erp_approve_project: { Args: { project: string }; Returns: undefined }
       erp_assign_role: { Args: { target_user: string; role_key: string }; Returns: undefined }
+      erp_assign_unassigned_marketing_advisors: { Args: Record<never, never>; Returns: undefined }
       erp_can_read_sale: { Args: { advisor: string; customer: string; stage: string }; Returns: boolean }
+      erp_client_folder: { Args: { client_number: string }; Returns: Json }
       erp_concession: { Args: { target: string; command: string; payload: Json }; Returns: string }
       erp_has_permission: { Args: { permission_key: string }; Returns: boolean }
       erp_link_customer: { Args: Record<never, never>; Returns: undefined }
@@ -1435,10 +1473,11 @@ export type Database = {
       erp_memo_thread: { Args: { thread: string }; Returns: { id: string; subject: string; colleague: string; colleague_role: string }[] }
       erp_offer_bank: { Args: Record<never, never>; Returns: Json }
       erp_operational_metrics: { Args: Record<never, never>; Returns: Json }
-      erp_public_interest: { Args: { kind: string; project: string; contact_name: string; contact_phone: string; message: string; inspection_date: string; inspection_time: string; actor: string }; Returns: string }
-      erp_register_prospect: { Args: { payload: Json }; Returns: Json }
-      erp_register_portal_prospect: { Args: { payload: Json }; Returns: Json }
       erp_prospect_portal_contact: { Args: { target: string }; Returns: Json }
+      erp_public_interest: { Args: { kind: string; project: string; contact_name: string; contact_phone: string; message: string; inspection_date: string; inspection_time: string; actor: string }; Returns: string }
+      erp_record_allocation_map: { Args: { target: string; plot_label: string; street_label: string; attachment: string }; Returns: Json }
+      erp_register_portal_prospect: { Args: { payload: Json }; Returns: Json }
+      erp_register_prospect: { Args: { payload: Json }; Returns: Json }
       erp_role: { Args: Record<never, never>; Returns: string }
       erp_sales_action: { Args: { target: string; command: string; payload: Json }; Returns: Json }
       erp_save_application_draft: { Args: { target: string; payload: Json }; Returns: Json }

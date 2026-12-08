@@ -331,9 +331,16 @@ test('an assigned IA submitting a signed KYC advances to offer issuance', async 
     const letter = issued.rows[0]!
     expect(letter.status).toBe('issued')
     expect(letter.offer_reference).toMatch(/^H7\/ADMS\/ADM\/OFFER\/\d{2}\/\d{4}\/\d+$/)
-    await expect(salesAction('customer','offer_accept',{ recordId:letter.id })).rejects.toThrow('Enter your full name')
-    await salesAction('customer','offer_accept',{ recordId:letter.id,signerName:'Customer Example' })
-    expect((await db.query('SELECT signer_name,status FROM offer_letters WHERE id=$1',[letter.id])).rows)
+    await salesAction('customer','offer_decline',{ recordId:letter.id })
+    await salesAction('ia','offer_reissue',{ terms:'Revised terms' })
+    const versions = (await db.query<{ id:string; version:number; status:string }>(
+      'SELECT id,version,status FROM offer_letters WHERE transaction_id=$1 ORDER BY version',[target])).rows
+    expect(versions).toMatchObject([{ id:letter.id,version:1,status:'customer_declined' },{ version:2,status:'issued' }])
+    const revised = versions[1]!
+    await expect(salesAction('customer','offer_accept',{ recordId:letter.id,signerName:'Customer Example' })).rejects.toThrow('No matching issued offer')
+    await expect(salesAction('customer','offer_accept',{ recordId:revised.id })).rejects.toThrow('Enter your full name')
+    await salesAction('customer','offer_accept',{ recordId:revised.id,signerName:'Customer Example' })
+    expect((await db.query('SELECT signer_name,status FROM offer_letters WHERE id=$1',[revised.id])).rows)
       .toEqual([{ signer_name:'Customer Example',status:'customer_accepted' }])
     expect((await execute('customer','SELECT stage FROM property_transactions WHERE id=$1',[target])).rows)
       .toEqual([{ stage:'payment' }])
@@ -401,8 +408,19 @@ test('an application submitted by the customer enables offer issuance and verifi
     .toEqual([{ acceptance_method:'signed_copy' }])
   const path = sale+'/'+ids.customer+'/evidence.pdf'
   await db.query("INSERT INTO storage.objects VALUES('payment-evidence',$1)",[path])
+  await action('customer','payment_submit',{ path, amount:'30.00', reference:'REJECT-1', paymentType:'installment' })
+  const rejected = (await db.query<{ id:string }>("SELECT id FROM payments WHERE bank_transfer_reference='REJECT-1'")).rows[0]!.id
+  await expect(action('ia','payment_reject',{ recordId:rejected,comment:'Wrong transfer reference' })).rejects.toThrow()
+  await expect(action('finance_officer','payment_reject',{ recordId:rejected })).rejects.toThrow('Enter a reason')
+  await action('finance_officer','payment_reject',{ recordId:rejected,comment:'Wrong transfer reference' })
+  await expect(action('finance_officer','payment_verify',{ recordId:rejected })).rejects.toThrow('pending payment')
+  expect((await db.query('SELECT status,verification_remarks FROM payments WHERE id=$1',[rejected])).rows)
+    .toEqual([{ status:'rejected',verification_remarks:'Wrong transfer reference' }])
+  expect((await db.query('SELECT id FROM payment_receipts WHERE payment_id=$1',[rejected])).rows).toHaveLength(0)
+  expect((await db.query("SELECT user_id FROM notifications WHERE entity_id=$1 AND title='Payment evidence rejected'",[sale])).rows)
+    .toEqual(expect.arrayContaining([{ user_id:ids.customer },{ user_id:ids.ia },{ user_id:ids.admin_officer }]))
   await action('customer','payment_submit',{ path, amount:'40.00', reference:'BANK-1', paymentType:'installment' })
-  payment = (await db.query<{ id:string }>('SELECT id FROM payments WHERE transaction_id=$1',[sale])).rows[0]!.id
+  payment = (await db.query<{ id:string }>("SELECT id FROM payments WHERE transaction_id=$1 AND status='pending'",[sale])).rows[0]!.id
   await expect(action('ia','payment_verify',{ recordId:payment })).rejects.toThrow()
   await action('finance_officer','payment_verify',{ recordId:payment })
   await action('finance_officer','payment_verify',{ recordId:payment })
@@ -418,6 +436,63 @@ test('an application submitted by the customer enables offer issuance and verifi
   expect((await db.query('SELECT stage FROM property_transactions WHERE id=$1',[sale])).rows).toEqual([{ stage:'sales_agreement' }])
   expect((await execute('customer','SELECT id FROM client_files WHERE transaction_id=$1',[sale])).rows).toHaveLength(1)
   expect((await execute('other','SELECT id FROM client_files WHERE transaction_id=$1',[sale])).rows).toHaveLength(0)
+  const folder = 'SELECT erp_client_folder($1) AS folder'
+  await expect(execute('other',folder,['H7-00000000001'])).rejects.toThrow('Client folder access forbidden')
+  await expect(execute('finance_officer','SELECT erp_private.erp_sales_action($1,$2,$3)',
+    [sale,'agreement_finance_sign',{ version:1 }])).rejects.toThrow(/permission denied/)
+  const stepOne = (await db.query<{ id:string }>(`INSERT INTO property_projects
+    (name,location,category,standard_price,company_code) VALUES ('StepOne test project','Abuja','Land',100,'step_1') RETURNING id`)).rows[0]!
+  const registration = await execute('ia','SELECT erp_register_prospect($1) AS result',[{
+    projectId:stepOne.id, fullName:'Customer Example', email:'customer@test.invalid', phone:'08011112222',
+    interestedUnit:'Plot 8', propertyType:'Land', leadSource:'Referral',
+  }])
+  const secondSale = (registration.rows[0] as { result:{ transaction:{ id:string } } }).result.transaction.id
+  const stepAction = (role:string,command:string,payload = {}) =>
+    execute(role,'SELECT erp_sales_action($1,$2,$3)',[secondSale,command,payload])
+  await expect(execute('admin_officer', 'SELECT erp_record_allocation_map($1,$2,$3,$4)',
+    [secondSale,'Plot 8','Cedar Street','unused.pdf'])).rejects.toThrow('Open the client file')
+  await stepAction('ia','record_standard_acceptance',{ comment:'Customer accepted the listed price.' })
+  await stepAction('ia','application_open')
+  const stepPassport = secondSale+'/'+ids.customer+'/passport.jpg'
+  const stepEvidence = secondSale+'/'+ids.customer+'/payment.pdf'
+  await db.query("INSERT INTO storage.objects VALUES('application-documents',$1),('payment-evidence',$2)",[stepPassport,stepEvidence])
+  await stepAction('customer','application_submit',{ application, passportPath:stepPassport })
+  await stepAction('ia','offer_issue')
+  const stepOffer = (await db.query<{ id:string; issuer_name:string }>(
+    'SELECT id,issuer_name FROM offer_letters WHERE transaction_id=$1',[secondSale])).rows[0]!
+  expect(stepOffer.issuer_name).toBe('Step 1 Projects Development Limited')
+  await stepAction('customer','offer_accept',{ recordId:stepOffer.id, signerName:'Customer Example' })
+  await stepAction('customer','payment_submit',{ path:stepEvidence, amount:'100.00', reference:'STEP-1', paymentType:'full' })
+  const stepPayment = (await db.query<{ id:string }>('SELECT id FROM payments WHERE transaction_id=$1',[secondSale])).rows[0]!
+  await stepAction('finance_officer','payment_verify',{ recordId:stepPayment.id })
+  await stepAction('admin_officer','client_file_open')
+  expect((await db.query('SELECT DISTINCT account_id FROM client_files WHERE transaction_id IN ($1,$2)',[sale,secondSale])).rows)
+    .toHaveLength(1)
+  expect((await db.query('SELECT id FROM client_files WHERE transaction_id IN ($1,$2)',[sale,secondSale])).rows).toHaveLength(2)
+  expect((await execute('admin_officer',folder,['H7-00000000001'])).rows[0]).toMatchObject({
+    folder:{ clientId:'H7-00000000001',transactions:expect.arrayContaining([
+      expect.objectContaining({ id:sale, company:'hall_7' }),
+      expect.objectContaining({ id:secondSale, company:'step_1' }),
+    ]) },
+  })
+  const installmentPath = sale+'/'+ids.customer+'/second-installment.pdf'
+  await db.query("INSERT INTO storage.objects VALUES('payment-evidence',$1)",[installmentPath])
+  await action('customer','payment_submit',{ path:installmentPath,amount:'5.00',reference:'BANK-2',paymentType:'installment' })
+  const secondPayment = (await db.query<{ id:string }>("SELECT id FROM payments WHERE bank_transfer_reference='BANK-2'")).rows[0]!
+  await action('finance_officer','payment_verify',{ recordId:secondPayment.id })
+  expect((await db.query('SELECT r.amount FROM payment_receipts r JOIN payments p ON p.id=r.payment_id WHERE p.transaction_id=$1 ORDER BY r.amount',[sale])).rows)
+    .toEqual([{ amount:'5.00' },{ amount:'40.00' }])
+  const mapPath = sale+'/'+ids.admin_officer+'/allocation.pdf'
+  await db.query("INSERT INTO storage.objects VALUES('allocation-maps',$1)",[mapPath])
+  const recordMap = 'SELECT erp_record_allocation_map($1,$2,$3,$4)'
+  await expect(execute('customer',recordMap,[sale,'Plot 20','Cedar Street',mapPath])).rejects.toThrow('forbidden')
+  await expect(execute('admin_officer',recordMap,[secondSale,'Plot 8','Cedar Street',mapPath])).rejects.toThrow('attach the allocation map')
+  await expect(execute('admin_officer',recordMap,[sale,'Plot 20','Cedar Street','wrong/path.pdf'])).rejects.toThrow('attach the allocation map')
+  await execute('admin_officer',recordMap,[sale,'Plot 20','Cedar Street',mapPath])
+  await execute('admin_officer',recordMap,[sale,'Plot 20','Cedar Avenue',mapPath])
+  expect((await db.query('SELECT version,plot,street FROM property_allocation_maps WHERE transaction_id=$1 ORDER BY version',[sale])).rows)
+    .toEqual([{ version:1,plot:'Plot 20',street:'Cedar Street' },{ version:2,plot:'Plot 20',street:'Cedar Avenue' }])
+  await expect(execute('other','SELECT file_path FROM property_allocation_maps')).rejects.toThrow()
 })
 
 test('both departmental signatures are required and Management can track handover and ownership transfer', async () => {
@@ -425,16 +500,21 @@ test('both departmental signatures are required and Management can track handove
   const { rows:snapshots } = await db.query<{ snapshot:Record<string,unknown> }>(
     "SELECT snapshot FROM document_versions WHERE entity='sales_agreement' AND version=1",
   )
-  expect(snapshots[0]?.snapshot).toMatchObject({ property_type:'Land',initial_deposit:40,outstanding_balance:45 })
+  expect(snapshots[0]?.snapshot).toMatchObject({ property_type:'Land',initial_deposit:40,paid:45,outstanding_balance:40 })
   await expect(action('legal_officer','investment_issue')).rejects.toThrow()
+  await expect(action('finance_officer','agreement_finance_return',{ version:1 })).rejects.toThrow('Administration must approve')
+  await action('admin_officer','agreement_admin_sign',{ version:1 })
   await action('finance_officer','agreement_finance_return',{ version:1 })
   await action('ia','agreement_submit')
   await expect(action('finance_officer','agreement_finance_sign',{ version:1 })).rejects.toThrow()
   await expect(action('ia','agreement_finance_sign',{ version:2 })).rejects.toThrow()
-  await action('finance_officer','agreement_finance_sign',{ version:2 })
+  await expect(action('finance_officer','agreement_finance_sign',{ version:2 })).rejects.toThrow('Administration must approve')
+  await action('admin_officer','agreement_admin_sign',{ version:2 })
+  expect((await db.query("SELECT user_id FROM notifications WHERE entity_id=$1 AND title='Agreement ready for Finance review'",[sale])).rows)
+    .toContainEqual({ user_id:ids.finance_officer })
   expect((await db.query('SELECT stage FROM property_transactions WHERE id=$1',[sale])).rows[0]).toEqual({ stage:'sales_agreement' })
   await expect(action('legal_officer','investment_prepare')).rejects.toThrow()
-  await action('admin_officer','agreement_admin_sign',{ version:2 })
+  await action('finance_officer','agreement_finance_sign',{ version:2 })
   expect((await db.query('SELECT stage FROM property_transactions WHERE id=$1',[sale])).rows[0]).toEqual({ stage:'documentation' })
   const path = sale+'/'+ids.legal_officer+'/investment.pdf'
   await db.query("INSERT INTO storage.objects VALUES('investment-documents',$1)",[path])
@@ -556,7 +636,7 @@ test('the Hall 7 catalogue import keeps parent links, prices and inactive status
     .toEqual([{ count:12 }])
   expect((await db.query("SELECT standard_price FROM property_projects WHERE name='The Cape at Apo Saraji'")).rows)
     .toEqual([{ standard_price:'100000000.00' }])
-  expect((await db.query("SELECT name,location,property_types,status FROM property_projects WHERE company_code='step_1'")).rows)
+  expect((await db.query("SELECT name,location,property_types,status FROM property_projects WHERE company_code='step_1' AND location='Karsana East'")).rows)
     .toEqual([{ name:'District 57 Estate',location:'Karsana East',property_types:['Shops','Lands','Church'],status:'upcoming' }])
 })
 

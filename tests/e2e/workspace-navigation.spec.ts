@@ -28,6 +28,8 @@ test('staff can collapse the sidebar and switch transaction views', async ({ pag
   await page.screenshot({ path:info.outputPath('desktop-workspace.png') })
   await page.getByRole('button',{ name:'Collapse sidebar' }).click()
   await expect(page.getByRole('button',{ name:'Expand sidebar' })).toBeVisible()
+  await expect(page.getByRole('complementary',{ name:'Sidebar' })).toHaveCSS('width','72px')
+  await expect(sidebar.getByText('Internal memos',{ exact:true })).toBeHidden()
   await page.reload()
   await expect(page.getByRole('button',{ name:'Expand sidebar' })).toBeVisible()
   await page.getByRole('button',{ name:'Pipeline',exact:true }).click()
@@ -43,9 +45,11 @@ test('mobile navigation opens, dismisses and selects a destination', async ({ pa
   await toggle.click()
   const drawer = page.getByRole('dialog',{ name:'Workspace menu' })
   await expect(drawer.getByRole('button',{ name:'Close navigation' })).toBeFocused()
+  await expect(page.locator('body')).toHaveCSS('overflow','hidden')
   await page.screenshot({ path:info.outputPath('mobile-navigation.png') })
   await page.keyboard.press('Escape')
   await expect(drawer).not.toBeVisible()
+  await expect(page.locator('body')).not.toHaveCSS('overflow','hidden')
   await expect(toggle).toBeFocused()
   await toggle.click()
   await drawer.getByRole('link',{ name:'Internal memos' }).click()
@@ -64,7 +68,7 @@ test('the customer sidebar shows property services', async ({ page,baseURL }) =>
 
 test('each department has shortcuts for its work and shortcuts open the matching records', async ({ page,baseURL }) => {
   const workspaces = [
-    ['ia','marketing-sales','Register a lead'],
+    ['ia','marketing-sales','Register a prospect'],
     ['hod','marketing-sales','Review concessions'],
     ['admin','administration','Open client files'],
     ['director','management','Review concessions and counteroffers'],
@@ -145,7 +149,10 @@ test('project prices group while typing and submit as an exact decimal', async (
     }
     return route.fulfill({ json:{ projects:[],total:0 } })
   })
+  const hydrated = page.waitForResponse(response => response.request().method() === 'GET'
+    && new URL(response.url()).pathname === '/api/projects/manage')
   await page.goto('/dashboard/projects')
+  await hydrated
   const price = page.getByLabel('Standard price (₦)')
   await price.pressSequentially('100000')
   await expect(price).toHaveValue('100,000')
@@ -191,7 +198,7 @@ test('an IA saves a lead with property type, proposed price and source', async (
       reference_number:'TRX-2026-01',stage:'prospect',standard_price:80000,final_price:null },
     identity:{ email:'prospect@example.com' },payments:[],documents:[],history:[],activity:[],verified:0,balance:null,
   } }))
-  await page.getByRole('link',{ name:'Register a lead' }).click()
+  await page.getByRole('link',{ name:'Register a prospect',exact:true }).click()
   await page.getByLabel('Full name').fill('Prospect Example')
   await page.getByLabel('Phone',{ exact:true }).fill('08000000000')
   await page.getByLabel('Email').fill('prospect@example.com')
@@ -204,7 +211,7 @@ test('an IA saves a lead with property type, proposed price and source', async (
   await expect(page.getByRole('combobox',{ name:'Property type' }).getByRole('option')).toHaveText([
     'Choose a property type','Shops','Lands','Church',
   ])
-  await expect(page.getByRole('button',{ name:'Save lead' })).toBeDisabled()
+  await expect(page.getByRole('button',{ name:'Save prospect' })).toBeDisabled()
   await company.selectOption({ label:'Hall 7 Real Estate Company' })
   await expect(project).toHaveValue('')
   await expect(project.getByRole('option',{ name:'District 57 Estate at Karsana East' })).toHaveCount(0)
@@ -217,7 +224,7 @@ test('an IA saves a lead with property type, proposed price and source', async (
   await page.getByRole('combobox',{ name:'Lead source' }).selectOption('WhatsApp')
   const submitted = page.waitForRequest(request => request.method() === 'POST'
     && new URL(request.url()).pathname === '/api/prospects')
-  await page.getByRole('button',{ name:'Save lead' }).click()
+  await page.getByRole('button',{ name:'Save prospect' }).click()
   const lead = (await submitted).postDataJSON()
   expect(lead).toMatchObject({
     propertyType:'Land',proposedAmount:'70000.00',leadSource:'WhatsApp',email:'prospect@example.com',
@@ -229,11 +236,63 @@ test('an IA saves a lead with property type, proposed price and source', async (
 
 test('Administration sees unread prospects and older memos at the top of its workspace', async ({ page,baseURL }) => {
   await signInFixture(page,baseURL!,'admin')
+  await page.setViewportSize({ width:1440, height:900 })
   await page.goto('/dashboard/administration')
   const registrations = page.getByRole('region',{ name:'Unread notifications' })
   await expect(registrations.getByText('TRX-2026-01')).toBeVisible()
   await expect(registrations.getByRole('link',{ name:'Open prospect' })).toHaveAttribute('href',/\/transactions\//)
   await expect(registrations.getByRole('link',{ name:'Open memo' })).toHaveAttribute('href',/\/dashboard\/memos\?thread=/)
+  const actions = page.getByRole('region',{ name:'Quick actions' })
+  const summary = page.getByRole('region',{ name:'Workspace summary' })
+  const transactions = page.getByRole('region',{ name:'Transactions',exact:true })
+  await expect(summary).toBeVisible()
+  const desktopActions = (await actions.boundingBox())!
+  const desktopSummary = (await summary.boundingBox())!
+  expect(desktopSummary.x).toBeGreaterThan(desktopActions.x)
+  expect(desktopSummary.y).toBeCloseTo(desktopActions.y,0)
+  expect((await registrations.boundingBox())!.y).toBeLessThan(desktopActions.y)
+
+  await page.setViewportSize({ width:390, height:844 })
+  const mobileActions = (await actions.boundingBox())!
+  const mobileSummary = (await summary.boundingBox())!
+  expect(mobileSummary.x).toBeCloseTo(mobileActions.x,0)
+  expect(mobileSummary.y).toBeGreaterThan(mobileActions.y)
+  expect((await transactions.boundingBox())!.y).toBeGreaterThan(mobileSummary.y)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})
+
+test('Administration can find cross-company transactions by Client ID', async ({ page,baseURL,request }) => {
+  await signInFixture(page,baseURL!,'admin')
+  await page.goto('/dashboard/administration')
+  await page.getByRole('link',{ name:/Find client by ID/ }).click()
+  await page.getByLabel('Client ID').fill('h7-00000000001')
+  await page.getByRole('button',{ name:'Find client' }).click()
+  await expect(page.getByRole('heading',{ name:'Tobi Lawal · H7-00000000001' })).toBeVisible()
+  await expect(page.getByRole('row',{ name:/TRX-2026-01 Hall7/ })).toBeVisible()
+  await expect(page.getByRole('row',{ name:/TRX-2026-02 StepOne/ })).toBeVisible()
+  const token = await signInFixture(page,baseURL!,'finance')
+  const forbidden = await request.get('/api/client-folder?clientId=H7-00000000001',{
+    headers:{ Authorization:'Bearer '+token },
+  })
+  expect(forbidden.status()).toBe(403)
+})
+
+test('stage history explains a return for corrections and identifies the department', async ({ page,baseURL }) => {
+  await signInFixture(page,baseURL!,'admin')
+  const id = '00000000-0000-4000-8000-000000000111'
+  const timestamp = '2026-12-06T12:00:00Z'
+  await page.route('**/api/transactions/' + id, route => route.fulfill({ json:{
+    sale:{ id, reference_number:'TRX-2026-01', stage:'application', standard_price:100000, final_price:100000 },
+    history:[{ id:'return-1', from_stage:'offer_letter', to_stage:'application', performed_by_role:'admin_officer', created_at:timestamp }],
+    activity:[{ action:'application_return', user_role:'admin_officer', created_at:timestamp }],
+    payments:[], documents:[], verified:0, balance:100000,
+  } }))
+  await page.goto('/transactions/' + id)
+  const history = page.getByRole('region',{ name:'Stage history' })
+  await expect(history.getByText('Application returned for corrections')).toBeVisible()
+  await expect(history.getByText('Offer letter → Application')).toBeVisible()
+  await expect(history.getByText('Administrative Officer')).toBeVisible()
+  await expect(history.locator('time')).toHaveAttribute('datetime',timestamp)
 })
 
 test('an advisor can save client-provided details for the client to review and submit', async ({ page,baseURL }) => {

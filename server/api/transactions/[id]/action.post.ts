@@ -5,9 +5,9 @@ const text = (limit: number) => z.string().trim().min(1).max(limit)
 const action = z.object({
   command: z.enum(['accept_standard','record_standard_acceptance','record_approved_price_acceptance',
     'application_open','application_save_draft','application_submit','kyc_record','application_review','application_return',
-    'offer_issue','offer_reissue','offer_accept','offer_decline','offer_record_signature','payment_submit','payment_verify','client_file_open','agreement_submit',
+    'offer_issue','offer_reissue','offer_accept','offer_decline','offer_record_signature','payment_submit','payment_verify','payment_reject','client_file_open','agreement_submit',
     'agreement_admin_sign','agreement_admin_return','agreement_finance_sign','agreement_finance_return',
-    'investment_prepare','investment_ready','investment_issue','investment_correction','handover_record','transfer_record']),
+    'investment_prepare','investment_ready','investment_issue','investment_correction','handover_record','transfer_record','allocation_map_record']),
   recordId: z.uuid().optional(), version: z.number().int().positive().optional(), comment: z.string().max(2000).optional(),
   path: z.string().max(220).optional(), passportPath: z.string().max(220).optional(), terms: text(4000).optional(), title: text(150).optional(),
   amount: positiveNaira.optional(),
@@ -41,7 +41,14 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: 'Application details are required' })
   }
   const saveKyc = command === 'application_save_draft' || (['application_submit','kyc_record'].includes(command) && payload.kyc)
-  const { data, error } = saveKyc
+  if (command === 'allocation_map_record' && (!payload.title || !payload.reference || !payload.path)) {
+    throw createError({ statusCode:400, statusMessage:'Enter the assigned plot and street and attach an allocation map' })
+  }
+  const { data, error } = command === 'allocation_map_record'
+    ? await client.rpc('erp_record_allocation_map', {
+        target:sale.id, plot_label:payload.title!, street_label:payload.reference!, attachment:payload.path!,
+      })
+    : saveKyc
     ? await client.rpc('erp_save_application_kyc', { target:sale.id, command, payload:{ ...payload, applicationDraft } })
     : await client.rpc('erp_sales_action', { target: sale.id, command, payload })
   if (error) throw createError({ statusCode: error.code === '42501' ? 403 : error.code === '22023' ? 400 : 409,

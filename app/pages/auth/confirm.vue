@@ -42,7 +42,7 @@ onMounted(async () => {
 
 <template>
   <main class="auth-card">
-    <NuxtLink class="brand" to="/">{{ companyName }}</NuxtLink>
+    <NuxtLink class="text-lg font-bold" to="/">{{ companyName }}</NuxtLink>
     <h1>Verify your account</h1>
     <p role="status">{{ message }}</p>
     <NuxtLink to="/login">Back to sign in</NuxtLink>

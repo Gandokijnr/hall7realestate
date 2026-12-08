@@ -3,7 +3,7 @@ import { z } from 'zod'
 export default defineEventHandler(async (event) => {
   const { sale, ctx } = await requireSale(event)
   const input = z.object({
-    kind: z.enum(['investment','payment','application','passport','signed_offer']),
+    kind: z.enum(['investment','payment','application','passport','signed_offer','allocation_map']),
     recordId: z.uuid(),
   }).safeParse(getQuery(event))
   if (!input.success) throw createError({ statusCode: 400, statusMessage: 'Invalid document request' })
@@ -11,7 +11,13 @@ export default defineEventHandler(async (event) => {
   const admin = adminClient(event)
   let path: string | null | undefined
   let bucket: string
-  if (kind === 'investment') {
+  if (kind === 'allocation_map') {
+    const { data, error } = await admin.from('property_allocation_maps').select('id,file_path')
+      .eq('transaction_id',sale.id).order('version',{ ascending:false }).limit(1).maybeSingle()
+    if (error) throw createError({ statusCode:500,statusMessage:'Allocation map could not be loaded' })
+    if (data?.id === recordId) path = data.file_path
+    bucket = 'allocation-maps'
+  } else if (kind === 'investment') {
     let files = admin.from('investment_documents').select('file_path').eq('id', recordId).eq('transaction_id', sale.id)
     if (ctx.role !== 'legal_officer') files = files.eq('status','issued')
     const { data } = await files.maybeSingle()

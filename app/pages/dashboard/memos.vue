@@ -150,7 +150,7 @@ async function send() {
     <UButton color="neutral" type="button" @click="newMemo">New memo</UButton>
   </header>
 
-  <div class="memo-workspace">
+  <div class="grid grid-cols-[minmax(0,1fr)] gap-4 min-[901px]:grid-cols-[minmax(14rem,1fr)_minmax(0,2.4fr)]">
     <section class="panel stack content-start" aria-label="Memo inbox">
       <h2>Inbox</h2>
       <p v-if="inboxStatus === 'pending' && !inbox">Loading memos…</p>
@@ -161,12 +161,12 @@ async function send() {
       <p v-else-if="!inbox?.threads.length">No memos yet.</p>
       <ul v-if="inbox?.threads.length" class="stack">
         <li v-for="item in inbox.threads" :key="item.id">
-          <NuxtLink class="memo-inbox-link" :class="{ 'memo-selected':item.id === threadId }"
+          <NuxtLink class="block rounded-lg border border-line px-3 py-2.5 hover:bg-[#e6eee4]" :class="{ 'bg-[#e6eee4]': item.id === threadId }"
             :to="{ path:'/dashboard/memos',query:{ thread:item.id } }" :aria-current="item.id === threadId ? 'page' : undefined">
             <span class="block break-words">{{ item.subject }}</span>
             <small class="block">{{ item.colleague || 'Staff member' }} · {{ roleLabel(item.colleague_role) }}</small>
             <small class="block">{{ formatDateTime(item.updated_at) }}</small>
-            <small v-if="item.unread" class="memo-unread">{{ item.unread }} unread</small>
+            <small v-if="item.unread" class="font-bold">{{ item.unread }} unread</small>
           </NuxtLink>
         </li>
       </ul>
@@ -224,7 +224,7 @@ async function send() {
           <button type="button" :disabled="messagePage <= 1 || messageStatus === 'pending'" @click="messagePage--">Newer messages</button>
         </nav>
         <ol class="stack" aria-label="Messages">
-          <li v-for="message in openConversation.messages" :key="message.id" class="memo-message">
+          <li v-for="message in openConversation.messages" :key="message.id" class="grid gap-1 border-s-[3px] border-line px-3 py-1">
             <p><strong>{{ message.sender_id === userId ? 'You' : openConversation.thread.colleague || 'Staff member' }}</strong>
               <small> · {{ formatDateTime(message.created_at) }}</small></p>
             <p class="whitespace-pre-wrap break-words">{{ message.body }}</p>
@@ -239,12 +239,3 @@ async function send() {
     </section>
   </div>
 </template>
-
-<style scoped>
-.memo-workspace { display:grid; grid-template-columns:minmax(14rem, 1fr) minmax(0, 2.4fr); gap:1rem; }
-.memo-inbox-link { display:block; padding:.65rem .8rem; border:1px solid var(--line); border-radius:.45rem; }
-.memo-inbox-link:hover, .memo-selected { background:#e6eee4; }
-.memo-unread { font-weight:700; }
-.memo-message { border-left:3px solid var(--line); padding:.25rem .75rem; display:grid; gap:.25rem; }
-@media (max-width: 900px) { .memo-workspace { grid-template-columns:minmax(0, 1fr); } }
-</style>

@@ -1,32 +1,107 @@
 @import "tailwindcss";
 @import "@nuxt/ui";
 
-:root { color-scheme: light; --paper: #f5f6f2; --ink: #202b26; --brand: #175642; --line: #d8e0d9; }
-body { margin: 0; background: var(--paper); color: var(--ink); font-family: system-ui, sans-serif; }
-a { color: var(--brand); }
-a:hover { text-decoration: underline; }
-h1, h2, h3 { line-height: 1.12; font-weight: 700; }
-h1 { font-size: clamp(2rem, 6vw, 4.6rem); letter-spacing: -.045em; }
-h2 { font-size: 1.65rem; }
-h3 { font-size: 1.2rem; }
-.brand { font-size: 1.15rem; font-weight: 750; }
-.public-header { display: flex; justify-content: space-between; align-items: center; padding: 1rem max(5vw, 1rem); background: white; border-bottom: 1px solid var(--line); }
-.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
-.button { display: inline-flex; justify-content: center; background: var(--brand); color: white; padding: .65rem 1rem; border-radius: .45rem; font-weight: 650; cursor: pointer; }
-.button:disabled { opacity: .55; cursor: wait; }
-.hero { background: #e6eee4; display: grid; gap: 1.25rem; justify-items: start; padding: clamp(3rem, 10vw, 8rem) max(5vw, 1rem); }
-.hero > p { max-width: 42rem; }
-.eyebrow { font-size: .86rem; font-weight: 700; color: var(--brand); }
-.content { padding: 2rem max(5vw, 1rem); display: grid; gap: 1.25rem; }
-.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: 1rem; }
-.panel, .auth-card { background: white; border: 1px solid var(--line); border-radius: .65rem; padding: 1.25rem; }
-.panel img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: .4rem; }
-.stack, .auth-card, label { display: grid; gap: .75rem; }
-.auth-card { max-width: 30rem; margin: 4rem auto; width: calc(100% - 2rem); gap: 1.5rem; }
-.auth-card h1 { font-size: 2rem; }
-label { gap: .35rem; font-weight: 600; }
-input, textarea, select { border: 1px solid #aab9b0; padding: .55rem .7rem; background: white; border-radius: .35rem; width: 100%; font-weight: 400; }
-.error { color: #a01e22; }
-.table-wrap { overflow-x: auto; }
-table { width: 100%; border-collapse: collapse; text-align: left; }
-th, td { padding: .65rem; border-bottom: 1px solid var(--line); }
+@theme {
+  --color-paper: #f5f6f2;
+  --color-ink: #202b26;
+  --color-brand: #175642;
+  --color-line: #d8e0d9;
+}
+
+@layer base {
+  :root {
+    @apply scheme-light;
+  }
+
+  body {
+    @apply m-0 bg-paper font-sans text-ink;
+  }
+
+  body:has(#mobile-workspace-navigation[open]) {
+    @apply overflow-hidden;
+  }
+
+  a {
+    @apply text-brand hover:underline;
+  }
+
+  h1, h2, h3 {
+    @apply leading-[1.12] font-bold;
+  }
+
+  h1 {
+    @apply text-[clamp(2rem,6vw,4.6rem)] tracking-[-.045em];
+  }
+
+  h2 {
+    @apply text-[1.65rem];
+  }
+
+  h3 {
+    @apply text-xl;
+  }
+
+  label {
+    @apply grid gap-1.5 font-semibold;
+  }
+
+  input, textarea, select {
+    @apply w-full rounded-md border border-[#aab9b0] bg-white px-3 py-2 font-normal;
+  }
+
+  table {
+    @apply w-full border-collapse text-left;
+  }
+
+  th, td {
+    @apply border-b border-line p-2.5;
+  }
+}
+
+@utility actions {
+  @apply flex flex-wrap items-center gap-4;
+}
+
+@utility button {
+  @apply inline-flex cursor-pointer justify-center rounded-lg bg-brand px-4 py-2.5 font-semibold text-white disabled:cursor-wait disabled:opacity-55;
+}
+
+@utility eyebrow {
+  @apply text-sm font-bold text-brand;
+}
+
+@utility content {
+  @apply grid gap-5 px-[max(5vw,1rem)] py-8;
+}
+
+@utility cards {
+  @apply grid grid-cols-[repeat(auto-fit,minmax(min(16rem,100%),1fr))] gap-4;
+}
+
+@utility panel {
+  @apply rounded-xl border border-line bg-white p-5;
+
+  & img {
+    @apply aspect-video w-full rounded-md object-cover;
+  }
+}
+
+@utility stack {
+  @apply grid gap-3;
+}
+
+@utility auth-card {
+  @apply mx-auto my-16 grid w-[calc(100%-2rem)] max-w-[30rem] gap-6 rounded-xl border border-line bg-white p-5;
+
+  & h1 {
+    @apply text-[2rem];
+  }
+}
+
+@utility error {
+  @apply text-[#a01e22];
+}
+
+@utility table-wrap {
+  @apply overflow-x-auto;
+}

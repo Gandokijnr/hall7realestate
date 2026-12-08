@@ -27,6 +27,7 @@ export const workspaceOverview: Record<RoleKey, { description: string; items: Wo
     items: [
       { label: 'Review applications', detail: 'Check client details and supporting documents.', icon: 'clipboard-check', stage: 'application' },
       { label: 'Open client files', detail: 'Find purchases at the client account stage after payment verification.', icon: 'folder-open', stage: 'client_account' },
+      { label: 'Find client by ID', detail: 'Open a client’s transaction history across Hall7 and StepOne.', icon: 'search', to: '/dashboard/client-folder' },
       { label: 'Review sales agreements', detail: 'Open a transaction to review or sign its agreement.', icon: 'file-check', stage: 'sales_agreement' },
     ],
   },

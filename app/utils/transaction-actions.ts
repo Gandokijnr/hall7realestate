@@ -30,16 +30,18 @@ export interface TransactionDetail {
     signer_name?:string | null
     payment_account:{ bank_name:string; account_name:string; account_number:string } | null
   } | null
-  payments: { id: string; status: string; amount: number; bank_transfer_reference: string; hasFile: boolean;
+  offerHistory?: { id:string; reference:string; version:number; validity:'CURRENT' | 'INVALID' }[]
+  payments: { id: string; status: string; amount: number; bank_transfer_reference: string; hasFile: boolean; rejectionReason?:string | null;
     receipt: string | null }[]
   agreement: { id: string; status: string; version: number; snapshot?: Record<string, string | number | null>
     admin_signed_at: string | null; finance_signed_at: string | null; admin_comments?: string; finance_comments?: string } | null
   documents: { id: string; title: string; issued_at: string | null; status: string }[]
-  history: { created_at: string; to_stage: string; performed_by_role: string }[]
+  history: { id?:string; created_at: string; from_stage:string | null; to_stage: string; performed_by_role: string | null }[]
   activity: { action: string; user_role: string | null; created_at: string; comment?: string; amount?: number | null }[]
   verified: number
   balance: number | null
   clientFile:{ id:string; opened_at:string; client_accounts:{ account_number:string } | null } | null
+  allocationMap?: { id:string; plot:string; street:string; version:number } | null
 }
 
 interface Action {
@@ -124,6 +126,7 @@ export function transactionActions(data: TransactionDetail, role: RoleKey): Acti
     }
   }
   if (role === 'admin_officer') {
+    if (data.clientFile) actions.push({ command:'allocation_map_record', label:'Record project allocation map', bucket:'allocation-maps' })
     if (!data.clientFile && payments.some(payment => !!payment.receipt)) {
       actions.push({ command:'client_file_open',label:'Generate client account and open folder' })
     }
@@ -139,8 +142,10 @@ export function transactionActions(data: TransactionDetail, role: RoleKey): Acti
   }
   if (role === 'finance_officer' && payments.some(payment => payment.status === 'pending')) {
     actions.push({ command: 'payment_verify', label: 'Verify payment', comment: true })
+    actions.push({ command: 'payment_reject', label: 'Reject payment evidence', comment: true })
   }
-  if (agreement && ['admin_officer','finance_officer'].includes(role) && ['submitted','admin_signed','finance_signed'].includes(agreement.status)) {
+  if (agreement && (role === 'admin_officer' || (role === 'finance_officer' && !!agreement.admin_signed_at))
+    && ['submitted','admin_signed','finance_signed'].includes(agreement.status)) {
     const department = role === 'admin_officer' ? 'admin' : 'finance'
     if (!(role === 'admin_officer' ? agreement.admin_signed_at : agreement.finance_signed_at)) {
       actions.push({ command: 'agreement_' + department + '_sign', label: 'Sign agreement', comment: true })

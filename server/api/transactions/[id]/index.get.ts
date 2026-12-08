@@ -43,27 +43,29 @@ export default defineEventHandler(async (event) => {
       'id,offer_reference,version,customer_name,customer_address,project_name,interested_unit,area_sqm,agreed_price,payment_arrangement,terms,status,issued_at,acceptance_method,signed_offer_path,property_type,property_location,unit_count,payment_account',
       ['signer_name'],
       columns => admin.from('offer_letters').select(columns)
-        .eq('transaction_id', sale.id).order('version',{ ascending:false }).limit(1).maybeSingle()
-        .overrideTypes<Partial<OfferRow>, { merge:false }>()),
-    admin.from('payments').select('id,amount,payment_type,status,bank_transfer_reference,created_at,verified_at,evidence_path,payment_receipts(id,receipt_number)')
+        .eq('transaction_id', sale.id).order('version',{ ascending:false })
+        .overrideTypes<Partial<OfferRow>[], { merge:false }>()),
+    admin.from('payments').select('id,amount,payment_type,status,bank_transfer_reference,created_at,verified_at,verification_remarks,evidence_path,payment_receipts(id,receipt_number)')
       .eq('transaction_id', sale.id).order('created_at', { ascending: false }),
     agreementVisible ? admin.from('sales_agreements').select('id,status,version,admin_signed_at,finance_signed_at,admin_comments,finance_comments')
       .eq('transaction_id', sale.id).maybeSingle() : null,
     investments,
-    customer ? null : client.from('transaction_stage_history').select('from_stage,to_stage,performed_by_role,created_at')
+    customer ? null : client.from('transaction_stage_history').select('id,from_stage,to_stage,performed_by_role,created_at')
       .eq('transaction_id', sale.id).order('created_at', { ascending: false }),
     client.from('client_files').select('id,opened_at,client_accounts(account_number)').eq('transaction_id',sale.id).maybeSingle(),
+    admin.from('property_allocation_maps').select('id,plot,street,version').eq('transaction_id',sale.id)
+      .order('version',{ ascending:false }).limit(1).maybeSingle(),
   ])
   if (results.some(result => result?.error)) {
-    const queries = ['prospect','customer','advisor','concession','application','offer','payments','agreement','investments','stage history','client file']
+    const queries = ['prospect','customer','advisor','concession','application','offer','payments','agreement','investments','stage history','client file','allocation map']
     const failures = results.flatMap((result,index) => result?.error ? [{ query:queries[index],code:result.error.code }] : [])
     console.error('[transaction details] query failed',failures)
     throw createError({ statusCode: 500, statusMessage: 'Transaction details could not be loaded' })
   }
-  const [prospect, identity, advisor, concession, application, offer, payments, agreement, documents, history, clientFile] = results
+  const [prospect, identity, advisor, concession, application, offer, payments, agreement, documents, history, clientFile, allocationMap] = results
   const applicationData = application.data
   const concessionData = concession.data as Record<string,unknown> | null
-  const offerData = offer.data
+  const offerData = offer.data?.[0]
   const agreementData = agreement?.data
   const concessionId = typeof concessionData?.id === 'string' ? concessionData.id : undefined
   const [snapshot, activity, negotiations] = await Promise.all([
@@ -90,6 +92,10 @@ export default defineEventHandler(async (event) => {
     offer: offerData ? {
       ...offerData,signed_offer_path:undefined,hasSignedCopy:!!offerData.signed_offer_path,
     } : null,
+    offerHistory: (offer.data ?? []).filter(letter => letter.issued_at).map(letter => ({
+      id:letter.id, reference:letter.offer_reference, version:letter.version,
+      validity:letter.id === offerData?.id && letter.status !== 'customer_declined' ? 'CURRENT' : 'INVALID',
+    })),
     application: applicationData ? {
       id: applicationData.id, status: applicationData.status, full_name: applicationData.full_name,
       advisor_signed_copy: applicationData.advisor_signed_copy,
@@ -103,15 +109,16 @@ export default defineEventHandler(async (event) => {
         signature_name: applicationData.signature_name, hasFile: !!applicationData.supporting_path, hasPassport: !!applicationData.passport_path,
       } : {}),
     } : null,
-    payments: paymentData.map(({ evidence_path, payment_receipts, ...payment }) => ({
+    payments: paymentData.map(({ evidence_path, payment_receipts, verification_remarks, ...payment }) => ({
       ...payment, hasFile: !!evidence_path,
+      rejectionReason: payment.status === 'rejected' ? verification_remarks : undefined,
       receipt: (Array.isArray(payment_receipts) ? payment_receipts[0] : payment_receipts)?.receipt_number ?? null,
     })),
     agreement: agreementData ? { ...agreementData, snapshot: snapshot?.data?.snapshot,
       admin_comments: customer ? undefined : agreementData.admin_comments,
       finance_comments: customer ? undefined : agreementData.finance_comments,
     } : null,
-    documents: documents.data, history: history?.data ?? [],clientFile:clientFile.data,
+    documents: documents.data, history: history?.data ?? [],clientFile:clientFile.data,allocationMap:allocationMap.data,
     activity: [
       ...(activity?.data ?? []),
       ...(negotiations?.data ?? []).map(entry => ({

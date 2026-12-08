@@ -6,6 +6,13 @@ import { directorApprovalStatuses } from '~~/shared/concession-stages'
 
 const props = defineProps<{ title: string }>()
 const NuxtLink = resolveComponent('NuxtLink')
+const countBadge = 'inline-block rounded-full bg-[#eaf3ed] px-2 py-0.5 align-middle text-xs text-[#2a614b]'
+const filterButton = 'min-h-11 cursor-pointer rounded-lg border border-[#b9ccc1] px-3.5 py-2 font-semibold text-[#20513d] hover:bg-[#eaf3ed]'
+const viewButton = 'flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-semibold text-[#476357] aria-pressed:bg-white aria-pressed:text-[#163e2f] aria-pressed:shadow-sm'
+const metricGrid = 'grid grid-cols-[repeat(auto-fit,minmax(min(10rem,100%),1fr))] gap-2.5'
+const metricCard = 'grid min-w-0 content-start gap-1 rounded-lg bg-[#f2f7f4] px-3.5 [&>dt]:text-sm [&>dt]:font-semibold [&>dt] [&>dd]:font-bold [&>dd]:text-[#173b2e] [&>dd]:tabular-nums'
+const disclosure = 'w-fit cursor-pointer py-1 font-semibold text-[#20513d]'
+const financeCell = 'tabular-nums @max-[40rem]:col-span-full @max-[40rem]:flex! @max-[40rem]:justify-between @max-[40rem]:gap-2 [&>span]:hidden @max-[40rem]:[&>span]:inline @max-[40rem]:[&>span]:text-sm @max-[40rem]:[&>span]:text-[#456257]'
 const auth = useAuthStore()
 const finance = computed(() => auth.role === 'finance_officer')
 const client = useSupabase()
@@ -53,8 +60,8 @@ function canCounteroffer(sale: Sale) {
 const metricKeys = computed(() => ({
   ia: ['new_prospects','active_sales','pending_concessions','approved_concessions','pending_applications','issued_offers','pending_payments','confirmed_payments','pending_agreements','completed_sales','upcoming_inspections'],
   hod: ['advisors','new_prospects','unassigned_enquiries','active_sales','pending_concessions','pending_applications','completed_sales'],
-  admin_officer: ['new_prospects','unassigned_enquiries','pending_concessions','approved_concessions','pending_applications','issued_offers','pending_agreements','pending_documentation','upcoming_inspections'],
-  finance_officer: ['expected_revenue','approved_concession_value','pending_payments','confirmed_payments','partial_payments','verified_revenue','outstanding','pending_agreements'],
+  admin_officer: ['pending_applications','pending_agreements','pending_documentation','new_prospects','unassigned_enquiries','pending_concessions','approved_concessions','issued_offers','upcoming_inspections'],
+  finance_officer: ['pending_payments','verified_revenue','outstanding','expected_revenue','approved_concession_value','confirmed_payments','partial_payments','pending_agreements'],
   director: ['director_queue','counteroffers_awaiting_reply','approved_concessions','rejected_concessions','proposed_concession_value','approved_concession_value','expected_revenue','verified_revenue','outstanding'],
   coo: ['active_sales','pending_concessions','pending_applications','pending_payments','pending_agreements','pending_documentation','completed_sales'],
   legal_officer: ['pending_documentation','completed_sales'],
@@ -76,6 +83,10 @@ const { data, error, status, refresh } = await useLazyAsyncData('workspace-' + a
 }), { server: false, watch: [page, stage, search, counteroffers] })
 const notificationError = ref('')
 const unread = computed(() => data.value?.unreadNotifications ?? (data.value?.notifications ?? []).filter(item => !item.is_read))
+const recentNotifications = computed(() => {
+  const unreadIds = new Set(unread.value.map(item => item.id))
+  return (data.value?.notifications ?? []).filter(item => !unreadIds.has(item.id))
+})
 function notificationAction(item: WorkspaceNotification) {
   const link = item.link
   if (auth.isStaff && link?.startsWith('/dashboard/memos?thread=')) return 'Open memo'
@@ -122,97 +133,101 @@ function filter() {
 </script>
 
 <template>
-  <header class="overview-banner">
+  <div class="@container grid min-w-0 gap-4 lg:gap-6">
+  <header class="flex flex-wrap items-end justify-between gap-5 rounded-2xl bg-[#173d31] p-[clamp(1.25rem,3vw,2.25rem)] text-white">
     <div>
       <h1>{{ props.title }}</h1>
-      <p>{{ overview.description }}</p>
+      <p class="mt-2 max-w-[46ch] text-[#deebe3]">{{ overview.description }}</p>
     </div>
-    <nav class="overview-jump" aria-label="On this page">
+    <nav class="flex flex-wrap gap-x-4 gap-y-2 [&>a]:py-2 [&>a]:text-sm [&>a]:text-white! [&>a]:underline [&>a]:underline-offset-4" aria-label="On this page">
+      <a href="#workspace-actions">Quick actions</a>
       <a href="#workspace-transactions">{{ auth.role === 'customer' ? 'My purchases' : 'Find transactions' }}</a>
-      <a :href="unread.length ? '#workspace-unread' : '#workspace-notifications'">Notifications <span v-if="unread.length">(unread)</span></a>
+      <a :href="unread.length ? '#workspace-unread' : '#workspace-notifications-heading'">Notifications <span v-if="unread.length">({{ unread.length }} unread)</span></a>
     </nav>
   </header>
-  <section v-if="unread.length" id="workspace-unread" class="panel stack notice-unread" aria-labelledby="workspace-unread-title">
-    <h2 id="workspace-unread-title"><UIcon name="i-lucide-bell" aria-hidden="true" /> Unread notifications</h2>
+  <section v-if="unread.length" id="workspace-unread" class="grid scroll-mt-20 gap-3 rounded-xl border border-[#dce7e0] border-s-4 border-s-brand bg-white p-5" aria-labelledby="workspace-unread-title">
+    <h2 id="workspace-unread-title" class="flex items-center gap-2 text-brand"><UIcon name="i-lucide-bell" aria-hidden="true" /> Unread notifications</h2>
     <p v-if="notificationError" role="alert">{{ notificationError }}</p>
-    <ul class="unread-list stack" tabindex="0" aria-label="Unread updates">
-      <li v-for="item in unread" :key="item.id" class="overview-heading">
+    <ul class="grid max-h-[min(16rem,45vh)] gap-3 divide-y divide-line overflow-auto py-1 pe-2 [&>li+li]:pt-3 [&_p]:wrap-anywhere" tabindex="0" aria-label="Unread updates">
+      <li v-for="item in unread" :key="item.id" class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <strong>{{ item.title }}</strong>
           <p v-if="item.body">{{ item.body }}</p>
         </div>
-        <div class="actions">
+        <div class="flex flex-wrap items-center gap-4">
           <NuxtLink v-if="item.link && notificationAction(item)" :to="item.link">{{ notificationAction(item) }}</NuxtLink>
           <button type="button" @click="markRead(item.id)">Mark as read</button>
         </div>
       </li>
     </ul>
   </section>
-  <section class="stack" aria-label="Quick actions">
+  <div class="grid min-w-0 items-start gap-4 lg:gap-6" :class="{ '@min-[60rem]:grid-cols-[minmax(0,1fr)_minmax(16rem,.48fr)]': data?.metrics && metricKeys.length }">
+  <section id="workspace-actions" class="grid min-w-0 scroll-mt-20 gap-3" aria-label="Quick actions">
     <h2>Quick actions</h2>
-    <div class="work-grid">
+    <div class="grid grid-cols-[repeat(auto-fit,minmax(min(16rem,100%),1fr))] gap-3">
       <component :is="'to' in item ? NuxtLink : 'button'" v-for="item in overview.items" :key="item.label"
         :to="'to' in item ? item.to : undefined" :type="'to' in item ? undefined : 'button'"
-        class="panel work-item" @click="'stage' in item ? showTransactions(item.stage) : 'counteroffers' in item ? showTransactions('', true) : undefined">
-        <span class="work-icon"><UIcon :name="'i-lucide-' + item.icon" aria-hidden="true" /></span>
-        <span class="work-copy"><strong>{{ item.label }}</strong><span>{{ item.detail }}</span></span>
-        <UIcon name="i-lucide-arrow-right" class="work-arrow" aria-hidden="true" />
+        class="grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3 rounded-xl border border-[#dce7e0] bg-white p-4 text-left text-[#193f32]! hover:border-[#79aa95] hover:bg-[#f7fbf9] hover:no-underline!" @click="'stage' in item ? showTransactions(item.stage) : 'counteroffers' in item ? showTransactions('', true) : undefined">
+        <span class="grid size-8 place-items-center rounded-lg bg-[#e7f2eb]"><UIcon :name="'i-lucide-' + item.icon" aria-hidden="true" /></span>
+        <span class="grid gap-1 [&>span]:text-sm [&>span]:text-[#456257]"><strong>{{ item.label }}</strong><span>{{ item.detail }}</span></span>
+        <UIcon name="i-lucide-arrow-right" class="mt-1" aria-hidden="true" />
       </component>
     </div>
   </section>
-  <section v-if="data?.metrics && metricKeys.length" class="panel stack overview-summary" aria-label="Workspace summary">
+  <section v-if="data?.metrics && metricKeys.length" class="grid min-w-0 gap-3 rounded-xl border border-[#dce7e0] bg-white p-5" aria-label="Workspace summary">
     <h2>At a glance</h2>
-    <dl class="overview-metrics">
-      <div v-for="key in metricKeys.slice(0, 3)" :key="key" class="overview-metric">
+    <dl :class="metricGrid">
+      <div v-for="key in metricKeys.slice(0, 3)" :key="key" :class="metricCard">
         <dt>{{ metricLabels[key] ?? key.replaceAll('_',' ').replace(/^[a-z]/, letter => letter.toUpperCase()) }}</dt>
         <dd>{{ monetary.has(key) ? formatNaira(data.metrics[key]) : (data.metrics[key] ?? 0) }}</dd>
       </div>
     </dl>
     <details v-if="metricKeys.length > 3">
-      <summary>More workspace metrics</summary>
-      <dl class="overview-metrics">
-        <div v-for="key in metricKeys.slice(3)" :key="key" class="overview-metric">
+      <summary :class="disclosure">More workspace metrics</summary>
+      <dl :class="metricGrid" class="mt-2.5">
+        <div v-for="key in metricKeys.slice(3)" :key="key" :class="metricCard">
           <dt>{{ metricLabels[key] ?? key.replaceAll('_',' ').replace(/^[a-z]/, letter => letter.toUpperCase()) }}</dt>
           <dd>{{ monetary.has(key) ? formatNaira(data.metrics[key]) : (data.metrics[key] ?? 0) }}</dd>
         </div>
       </dl>
     </details>
   </section>
-  <section class="panel stack" aria-label="Transactions">
-    <div class="overview-heading">
-      <h2 id="workspace-transactions" ref="transactionsHeading" tabindex="-1">Transactions <small v-if="data" class="overview-count">{{ data.total }}</small></h2>
-      <button v-if="auth.role === 'director'" type="button" class="overview-search" :aria-pressed="counteroffers" @click="toggleCounteroffers">
+  </div>
+  <section class="grid min-w-0 gap-3 rounded-xl border border-[#dce7e0] bg-white p-5" aria-labelledby="workspace-transactions-title">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h2 id="workspace-transactions" ref="transactionsHeading" tabindex="-1" class="scroll-mt-20"><span id="workspace-transactions-title">Transactions</span> <small v-if="data" :class="countBadge" class="ms-1">{{ data.total }}</small></h2>
+      <button v-if="auth.role === 'director'" type="button" :class="filterButton" :aria-pressed="counteroffers" @click="toggleCounteroffers">
         {{ counteroffers ? 'Show all transactions' : 'Find concessions to counter' }}
       </button>
-      <div class="view-controls" role="group" aria-label="Transaction view">
-        <button type="button" :aria-pressed="!pipeline" @click="pipeline = false">
-          <UIcon name="i-lucide-list" aria-hidden="true" /> Table
+      <div class="flex gap-1 rounded-lg border border-[#deebe3] bg-[#f3f7f4] p-1" role="group" aria-label="Transaction view">
+        <button type="button" :class="viewButton" :aria-pressed="!pipeline" @click="pipeline = false">
+          <UIcon class="size-4" name="i-lucide-list" aria-hidden="true" /> Table
         </button>
-        <button type="button" :aria-pressed="pipeline" @click="pipeline = true">
-          <UIcon name="i-lucide-columns-3" aria-hidden="true" /> Pipeline
+        <button type="button" :class="viewButton" :aria-pressed="pipeline" @click="pipeline = true">
+          <UIcon class="size-4" name="i-lucide-columns-3" aria-hidden="true" /> Pipeline
         </button>
       </div>
     </div>
-    <form class="actions overview-filters" @submit.prevent="filter">
+    <form class="flex flex-wrap items-end gap-3 rounded-lg bg-[#f3f7f4] p-3 [&>label]:min-w-0 @max-[40rem]:[&>label]:basis-full" @submit.prevent="filter">
       <label>Stage
         <select v-model="stage" @change="page = 1; counteroffers = false">
           <option value="">All stages</option>
           <option v-for="(name, key) in stages" :key="key" :value="key">{{ name }}</option>
         </select>
       </label>
-      <label>Transaction reference <input v-model.trim="searchInput" name="reference" maxlength="40" pattern="[a-zA-Z0-9_-]*" placeholder="e.g. TRX-2026-01"></label>
-      <button class="overview-search">Search</button>
-      <button v-if="stage || search || counteroffers" type="button" class="overview-search" @click="showTransactions()">Clear filters</button>
+      <label class="grow basis-52">Transaction reference <input v-model.trim="searchInput" name="reference" maxlength="40" pattern="[a-zA-Z0-9_-]*" placeholder="e.g. TRX-2026-01"></label>
+      <button :class="filterButton">Search</button>
+      <button v-if="stage || search || counteroffers" type="button" :class="filterButton" @click="showTransactions()">Clear filters</button>
     </form>
-    <p v-if="counteroffers || stage" class="overview-filter-status">
+    <p v-if="counteroffers || stage" class="text-sm text-[#435c50]">
       {{ counteroffers ? 'Showing concessions for Director review and counteroffers awaiting a response.' : 'Showing stage: ' + stages[stage as Stage] }}
     </p>
-    <details v-if="data && auth.isStaff" class="overview-stage-counts">
-      <summary>View sales by stage</summary>
-      <div class="view-controls stage-controls">
-        <button v-for="(name,key) in stages" :key="key" type="button" :aria-pressed="stage === key"
+    <details v-if="data && auth.isStaff">
+      <summary :class="disclosure">View sales by stage</summary>
+      <div class="mt-2.5 flex flex-wrap gap-1 rounded-lg border border-[#deebe3] bg-[#f3f7f4] p-1">
+        <button v-for="(name,key) in stages" :key="key" type="button" :class="viewButton" :aria-pressed="stage === key"
           @click="showTransactions(stage === key ? '' : key)">
-          {{ name }} <span class="overview-count">{{ data.counts[key] ?? 0 }}</span>
+          {{ name }} <span :class="countBadge">{{ data.counts[key] ?? 0 }}</span>
         </button>
       </div>
     </details>
@@ -221,38 +236,40 @@ function filter() {
     <p v-else-if="!data?.transactions.length">{{ counteroffers && !search && !stage
       ? 'No concessions are ready for a counteroffer. The HOD must forward a negotiation for Director review first.'
       : 'No transactions match this view.' }}</p>
-    <div v-else-if="pipeline" class="cards">
-      <article v-for="group in pipelineStages" :key="group.key" class="panel stack">
+    <div v-else-if="pipeline" class="grid grid-cols-[repeat(auto-fit,minmax(min(16rem,100%),1fr))] gap-4">
+      <article v-for="group in pipelineStages" :key="group.key" class="grid gap-3 rounded-xl border border-[#dce7e0] bg-white p-5">
         <h3>{{ group.name }}</h3>
         <NuxtLink v-for="sale in group.sales" :key="sale.id" :to="'/transactions/' + sale.id">
           {{ sale.reference_number }} · {{ finance ? sale.customers?.full_name || sale.property_projects?.name : sale.property_projects?.name }}
         </NuxtLink>
       </article>
     </div>
-    <div v-else class="table-wrap">
-      <table>
-        <thead><tr><th>Reference</th><th v-if="finance">Prospect or client</th><th>Project</th><th>Stage</th>
+    <div v-else class="overflow-x-auto">
+      <table class="@max-[40rem]:block">
+        <thead class="@max-[40rem]:sr-only"><tr><th>Reference</th><th v-if="finance">Prospect or client</th><th>Project</th><th>Stage</th>
           <template v-if="finance"><th>Listed price</th><th>Expected payment</th><th>Approved discount</th></template>
           <th v-else>Price</th><th>Opened</th><th v-if="auth.role === 'director'">Concession</th></tr></thead>
-        <tbody>
-          <tr v-for="sale in data.transactions" :key="sale.id">
-            <td class="record-reference"><NuxtLink :to="'/transactions/' + sale.id">{{ sale.reference_number }}</NuxtLink></td>
-            <td v-if="finance" class="record-customer">{{ sale.customers?.full_name || '—' }}</td>
-            <td class="record-project">{{ sale.property_projects?.name }}</td>
-            <td><span class="stage-pill">{{ stages[sale.stage] }}</span></td>
+        <tbody class="@max-[40rem]:block">
+          <tr v-for="sale in data.transactions" :key="sale.id"
+            class="@max-[40rem]:mb-2 @max-[40rem]:grid @max-[40rem]:grid-cols-[minmax(0,1fr)_auto] @max-[40rem]:gap-x-3 @max-[40rem]:gap-y-1 @max-[40rem]:rounded-lg @max-[40rem]:border @max-[40rem]:border-[#dce7e0] @max-[40rem]:p-3
+              @max-[40rem]:[&>td]:block @max-[40rem]:[&>td]:border-0! @max-[40rem]:[&>td]:p-0!">
+            <td class="wrap-anywhere [&>a]:font-bold [&>a]:underline [&>a]:underline-offset-3 @max-[40rem]:text-sm"><NuxtLink :to="'/transactions/' + sale.id">{{ sale.reference_number }}</NuxtLink></td>
+            <td v-if="finance" class="wrap-anywhere @max-[40rem]:col-span-full @max-[40rem]:font-semibold">{{ sale.customers?.full_name || '—' }}</td>
+            <td class="wrap-anywhere @max-[40rem]:col-span-full @max-[40rem]:row-start-1 @max-[40rem]:font-bold">{{ sale.property_projects?.name }}</td>
+            <td><span class="inline-block rounded-lg bg-[#ebf4ef] px-2 py-1 text-xs font-semibold whitespace-nowrap text-[#295644]">{{ stages[sale.stage] }}</span></td>
             <template v-if="finance">
-              <td class="record-price finance-price"><span>Listed price</span>{{ formatNaira(sale.standard_price) }}</td>
-              <td class="record-price finance-price"><span>Expected payment</span>{{ sale.final_price == null ? 'Pending agreement' : formatNaira(sale.final_price) }}</td>
-              <td class="record-price finance-price"><span>Approved discount</span>{{ formatApprovedDiscount(sale.standard_price, sale.approved_amount) }}</td>
+              <td :class="financeCell"><span>Listed price</span>{{ formatNaira(sale.standard_price) }}</td>
+              <td :class="financeCell"><span>Expected payment</span>{{ sale.final_price == null ? 'Pending agreement' : formatNaira(sale.final_price) }}</td>
+              <td :class="financeCell"><span>Approved discount</span>{{ formatApprovedDiscount(sale.standard_price, sale.approved_amount) }}</td>
             </template>
-            <td v-else class="record-price">{{ formatNaira(sale.final_price ?? sale.standard_price) }}</td>
-            <td class="record-date">{{ formatDate(sale.created_at) }}</td>
-            <td v-if="auth.role === 'director'" class="record-action">
+            <td v-else class="tabular-nums">{{ formatNaira(sale.final_price ?? sale.standard_price) }}</td>
+            <td class="@max-[40rem]:text-sm">{{ formatDate(sale.created_at) }}</td>
+            <td v-if="auth.role === 'director'" class="@max-[40rem]:col-span-full @max-[40rem]:empty:hidden">
               <NuxtLink v-if="sale.stage === 'concession' && directorApprovalStatuses.has(sale.concession_status ?? '')"
-                :to="{ path: '/transactions/' + sale.id, query: { action: 'approve' } }" class="button">
+                :to="{ path: '/transactions/' + sale.id, query: { action: 'approve' } }" class="inline-flex cursor-pointer justify-center rounded-lg bg-brand px-4 py-2.5 font-semibold text-white! disabled:cursor-wait disabled:opacity-55">
                 Approve price
               </NuxtLink>
-              <NuxtLink v-if="canCounteroffer(sale)" :to="{ path: '/transactions/' + sale.id, query: { action: 'counteroffer' } }" class="button">
+              <NuxtLink v-if="canCounteroffer(sale)" :to="{ path: '/transactions/' + sale.id, query: { action: 'counteroffer' } }" class="inline-flex cursor-pointer justify-center rounded-lg bg-brand px-4 py-2.5 font-semibold text-white! disabled:cursor-wait disabled:opacity-55">
                 Counter concession
               </NuxtLink>
             </td>
@@ -260,81 +277,25 @@ function filter() {
         </tbody>
       </table>
     </div>
-    <nav v-if="data && data.total > 20" aria-label="Transaction pages" class="actions">
+    <nav v-if="data && data.total > 20" aria-label="Transaction pages" class="flex flex-wrap items-center gap-4">
       <button type="button" :disabled="page <= 1" @click="page--">Previous</button>
       <span>Page {{ page }}</span>
       <button type="button" :disabled="page * 20 >= data.total" @click="page++">Next</button>
     </nav>
   </section>
-  <section class="panel stack" aria-labelledby="workspace-notifications">
-    <h2 id="workspace-notifications">Notifications</h2>
+  <section class="grid gap-3 rounded-xl border border-[#dce7e0] bg-white p-5" aria-labelledby="workspace-notifications-heading">
+    <h2 id="workspace-notifications-heading" class="scroll-mt-20">Recent notifications</h2>
     <p v-if="notificationError && !unread.length" role="alert">{{ notificationError }}</p>
-    <p v-if="!data?.notifications.length">No recent notifications.</p>
-    <article v-for="item in data?.notifications" :key="item.id" class="overview-notification" :class="{ 'is-unread': !item.is_read }">
+    <p v-if="status === 'pending' && !data" role="status">Loading notifications…</p>
+    <p v-else-if="!recentNotifications.length">{{ unread.length ? 'No other recent notifications.' : 'No recent notifications.' }}</p>
+    <article v-for="item in recentNotifications" :key="item.id" class="border-t border-[#e6eee9] py-2.5" :class="{ 'rounded-md bg-[#f1f7f3] px-3': !item.is_read }">
       <strong>{{ item.title }}</strong>
       <p>{{ item.body }}</p>
-      <div class="actions">
+      <div class="flex flex-wrap items-center gap-4">
         <NuxtLink v-if="item.link && notificationAction(item)" :to="item.link">{{ notificationAction(item) }}</NuxtLink>
         <button v-if="!item.is_read" type="button" @click="markRead(item.id)">Mark as read</button>
       </div>
     </article>
   </section>
+  </div>
 </template>
-
-<style scoped>
-.overview-banner { display:flex; flex-wrap:wrap; align-items:end; justify-content:space-between; gap:1.15rem; padding:clamp(1.25rem,3vw,2.25rem); border-radius:1rem; background:#173d31; color:#fff; }
-.overview-banner p { margin-top:.45rem; color:#deebe3; max-width:46ch; }
-.overview-jump { display:flex; flex-wrap:wrap; gap:.45rem 1rem; }
-.overview-jump a { padding-block:.35rem; color:#fff; text-decoration:underline; text-underline-offset:.2em; font-size:.88rem; }
-.work-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(16rem,100%),1fr)); gap:.75rem; }
-.work-grid .work-item { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:start; gap:.75rem; padding:1rem; text-align:left; color:#193f32; cursor:pointer; }
-.work-grid .work-item:hover { border-color:#79aa95; background:#f7fbf9; text-decoration:none; }
-.work-icon { display:grid; place-items:center; width:2.1rem; height:2.1rem; border-radius:.55rem; background:#e7f2eb; }
-.work-copy { display:grid; gap:.25rem; }
-.work-copy span { color:#456257; font-size:.875rem; line-height:1.4; }
-.work-arrow { margin-top:.2rem; }
-.overview-heading { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:.8rem; }
-.overview-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(10rem,100%),1fr)); gap:.65rem; }
-.overview-metric { display:grid; align-content:start; gap:.2rem; min-width:0; padding:.7rem .85rem; border-radius:.55rem; background:#f2f7f4; }
-.overview-metric dt { color:#456257; font-size:.85rem; font-weight:600; }
-.overview-metric dd { color:#173b2e; font-size:clamp(1.3rem,2.1vw,1.8rem); font-weight:700; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
-.overview-summary summary, .overview-stage-counts summary { width:fit-content; padding:.2rem 0; color:#20513d; font-weight:650; cursor:pointer; }
-.overview-summary details[open] > dl, .overview-stage-counts[open] .stage-controls { margin-top:.65rem; }
-#workspace-transactions, #workspace-notifications { scroll-margin-top:5rem; }
-.overview-count { display:inline-block; margin-left:.3rem; padding:.18rem .5rem; border-radius:1rem; background:#eaf3ed; color:#2a614b; vertical-align:middle; font-size:.75rem; }
-.view-controls { display:flex; gap:.22rem; padding:.2rem; border:1px solid #deebe3; border-radius:.55rem; background:#f3f7f4; }
-.view-controls button { display:flex; align-items:center; gap:.35rem; padding:.4rem .6rem; border-radius:.4rem; color:#476357; font-size:.84rem; font-weight:600; cursor:pointer; }
-.view-controls button > span { width:.95rem; height:.95rem; }
-.view-controls button[aria-pressed="true"] { background:#fff; color:#163e2f; box-shadow:0 1px 3px #122f261a; }
-.stage-controls { flex-wrap:wrap; }
-.stage-controls button > .overview-count { width:auto; height:auto; }
-.overview-filters { align-items:end; gap:.75rem; }
-.overview-filter-status { color:#435c50; font-size:.9rem; }
-.overview-search { min-height:2.65rem; padding:.45rem .85rem; border:1px solid #b9ccc1; border-radius:.45rem; color:#20513d; font-weight:650; cursor:pointer; }
-.overview-search:hover { background:#eaf3ed; }
-.stage-pill { display:inline-block; padding:.2rem .5rem; border-radius:.45rem; background:#ebf4ef; color:#295644; font-size:.77rem; font-weight:650; white-space:nowrap; }
-.record-reference a { font-weight:700; text-decoration:underline; text-underline-offset:.18em; }
-.record-price { font-variant-numeric:tabular-nums; }
-.finance-price span { display:none; }
-.overview-notification { padding-block:.65rem; border-top:1px solid #e6eee9; }
-.overview-notification.is-unread { padding-inline:.75rem; border-radius:.4rem; background:#f1f7f3; }
-.notice-unread { border-left:.25rem solid var(--brand); scroll-margin-top:5rem; }
-.notice-unread h2 { display:flex; align-items:center; gap:.5rem; color:var(--brand); }
-.unread-list { max-height:min(16rem,45vh); overflow:auto; padding:.2rem .35rem .2rem 0; }
-.unread-list li + li { border-top:1px solid var(--line); padding-top:.65rem; }
-.unread-list li p { overflow-wrap:anywhere; }
-@media (max-width: 640px) {
-  .overview-filters label { flex:1 1 100%; }
-  .table-wrap thead { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; }
-  .table-wrap table, .table-wrap tbody, .table-wrap td { display:block; }
-  .table-wrap tr { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.3rem .65rem; padding:.8rem; margin-bottom:.55rem; border:1px solid #dce7e0; border-radius:.55rem; }
-  .table-wrap td { border:0; padding:0; }
-  .record-reference, .record-date { font-size:.85rem; }
-  .record-project { grid-row:1; grid-column:1 / -1; font-weight:700; }
-  .record-customer { grid-column:1 / -1; font-weight:650; }
-  .table-wrap .finance-price { grid-column:1 / -1; display:flex; justify-content:space-between; gap:.5rem; }
-  .finance-price span { display:inline; color:var(--ink-muted); font-size:.85rem; }
-  .record-action { grid-column:1 / -1; }
-  .record-action:empty { display:none; }
-}
-</style>

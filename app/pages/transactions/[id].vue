@@ -1,10 +1,15 @@
 <script setup lang="ts">
 import { formatApprovedDiscount, formatDate, formatDateTime, formatNaira } from '~/utils/roles'
 import { transactionActions, type TransactionDetail } from '~/utils/transaction-actions'
+import { activityTitle, historyRole, stageHistoryTitle, stageName } from '~/utils/transaction-history'
 import { saleStages } from '~~/shared/sale-stages'
 import { applicationKycFields, type ApplicationKyc } from '~~/shared/application-kyc'
 
 definePageMeta({ middleware: 'workspace', layout: 'workspace', key: route => route.path })
+const panel = 'grid gap-3 rounded-xl border border-[#dce7e0] bg-white p-5'
+const primaryButton = 'inline-flex cursor-pointer justify-center rounded-lg bg-brand px-4 py-2.5 font-semibold text-white! disabled:cursor-wait disabled:opacity-55'
+const cards = 'grid grid-cols-[repeat(auto-fit,minmax(min(16rem,100%),1fr))] gap-4'
+const passportUpload = 'w-full max-w-sm rounded-lg border border-dashed border-line p-4'
 const auth = useAuthStore()
 const route = useRoute()
 const endpoint = '/api/transactions/' + route.params.id
@@ -187,7 +192,7 @@ async function submitAction(action: typeof selected.value, clientAgreed = false)
       reference: form.reference || undefined, paymentType: form.paymentType, path, passportPath,
       clientEmail: action.command === 'application_open' ? form.clientEmail || undefined : undefined,
       signerName: action.command === 'offer_accept' ? form.signerName : undefined,
-      recordId: action.command === 'payment_verify' ? paymentId.value : action.recordId, version: data.value?.agreement?.version,
+      recordId: ['payment_verify','payment_reject'].includes(action.command) ? paymentId.value : action.recordId, version: data.value?.agreement?.version,
       application: ['application_submit','kyc_record'].includes(action.command) ? form : undefined,
       kyc: ['application_submit','kyc_record','application_save_draft'].includes(action.command) ? form.kyc : undefined,
       applicationDraft: action.command === 'application_save_draft' ? {
@@ -303,40 +308,43 @@ function label(value: string) {
   <p v-if="error" role="alert">The transaction is unavailable.</p>
   <p v-else-if="status === 'pending'">Loading transaction…</p>
   <template v-if="data">
-    <header class="panel stack transaction-heading">
-      <p class="eyebrow">{{ data.sale.reference_number }}</p>
+    <header :class="panel" class="p-[clamp(1.1rem,3vw,1.8rem)]!">
+      <p class="text-sm font-bold text-brand">{{ data.sale.reference_number }}</p>
       <h1>{{ data.sale.property_projects?.name || 'Property transaction' }}</h1>
       <p>{{ [data.sale.property_projects?.location, data.prospect?.interested_unit, data.prospect?.area_sqm && data.prospect.area_sqm + ' m²'].filter(Boolean).join(' · ') }}</p>
-      <p class="transaction-stage">Current stage <strong>{{ saleStages[data.sale.stage as keyof typeof saleStages] || label(data.sale.stage) }}</strong></p>
-      <nav v-if="otherActions.length || counterofferAction || directorApproval || advisorDraft || data.application || data.offer || data.payments.length || data.agreement || data.documents.length" class="actions" aria-label="Transaction sections">
+      <p class="flex flex-wrap items-center gap-2 text-[#435c50]">Current stage <strong class="rounded-md bg-[#e7f2eb] px-2 py-0.5 text-[#234d3c]">{{ saleStages[data.sale.stage as keyof typeof saleStages] || label(data.sale.stage) }}</strong></p>
+      <nav v-if="otherActions.length || counterofferAction || directorApproval || advisorDraft || data.application || data.offer || data.payments.length || data.allocationMap || data.agreement || data.documents.length || data.history.length" class="flex flex-wrap items-center gap-x-4 gap-y-2 [&>a]:font-semibold [&>a]:underline [&>a]:underline-offset-4" aria-label="Transaction sections">
         <a v-if="otherActions.length && !counterofferOpen && !advisorDraftOpen" href="#transaction-actions">Available actions</a>
         <a v-if="counterofferAction || directorApproval" href="#transaction-concession">Concession decision</a>
         <a v-if="data.application || advisorDraft" href="#client-kyc">Application and KYC</a>
         <a v-if="data.offer" href="#client-offer">Offer letter</a>
         <a v-if="data.payments.length" href="#client-payments">Payments and receipts</a>
+        <a v-if="data.allocationMap" href="#client-project-map">Project map</a>
         <a v-if="data.agreement" href="#transaction-agreement">Sales agreement</a>
         <a v-if="data.documents.length" href="#transaction-documents">Investment documents</a>
+        <a v-if="data.history.length" href="#transaction-history">Stage history</a>
       </nav>
       <details>
-        <summary>View transaction progress</summary>
-        <ol class="transaction-steps" aria-label="Transaction progress">
-          <li v-for="(name,stage) in saleStages" :key="stage" :aria-current="stage === data.sale.stage ? 'step' : undefined">
+        <summary class="w-fit cursor-pointer font-semibold text-[#20513d]">View transaction progress</summary>
+        <ol class="mt-2.5 flex flex-wrap gap-1.5" aria-label="Transaction progress">
+          <li v-for="(name,stage) in saleStages" :key="stage" :aria-current="stage === data.sale.stage ? 'step' : undefined"
+            class="rounded-md border border-[#dce7e0] px-2 py-1 text-sm aria-[current=step]:bg-brand aria-[current=step]:text-white">
             {{ stage === 'concession' ? 'Concession (optional)' : name }}
           </li>
         </ol>
       </details>
     </header>
-    <section v-if="offerIssueAction && !data.offer" class="panel stack" aria-label="Issue offer letter">
+    <section v-if="offerIssueAction && !data.offer" :class="panel" aria-label="Issue offer letter">
       <h2>Next step · Offer letter</h2>
       <p>The client application has been submitted. The offer uses the saved client, property and payment details. Add any project-specific terms before issuing it.</p>
-      <div><button type="button" class="button" :disabled="busy" @click="openOfferTerms">Prepare offer letter</button></div>
+      <div><button type="button" :class="primaryButton" :disabled="busy" @click="openOfferTerms">Prepare offer letter</button></div>
     </section>
-    <section v-if="applicationHandoff" class="panel stack" aria-label="Send application">
+    <section v-if="applicationHandoff" :class="panel" aria-label="Send application">
       <h2>Next step · Application</h2>
       <p>Send the form to the client’s portal so they can complete their details and upload their documents.</p>
-      <div><button type="button" class="button" :disabled="busy" @click="submitAction(applicationHandoff)">Send application form</button></div>
+      <div><button type="button" :class="primaryButton" :disabled="busy" @click="submitAction(applicationHandoff)">Send application form</button></div>
     </section>
-    <section v-if="auth.role === 'ia' && data.sale.advisor_id === auth.profile?.id && data.identity?.email" class="panel stack" aria-label="Client portal access">
+    <section v-if="auth.role === 'ia' && data.sale.advisor_id === auth.profile?.id && data.identity?.email" :class="panel" aria-label="Client portal access">
       <p v-if="portalDelivery === 'sent'" role="status">A portal setup link was sent to {{ data.identity.email }}.</p>
       <p v-else-if="portalDelivery === 'existing'" role="status">The client can use their existing portal login.</p>
       <p v-else-if="portalDelivery === 'failed'" role="alert">The prospect is saved, but the portal setup link could not be sent. Try sending it again here.</p>
@@ -346,8 +354,8 @@ function label(value: string) {
         </button>
       </div>
     </section>
-    <div class="cards">
-      <section class="panel stack">
+    <div :class="cards">
+      <section :class="panel">
         <h2>{{ data.verified > 0 ? 'Client and advisor' : 'Prospect and advisor' }}</h2>
         <p>{{ data.identity?.full_name }}</p>
         <p>{{ data.identity?.phone }}</p>
@@ -356,7 +364,7 @@ function label(value: string) {
         <p>Advisor · {{ data.advisor?.first_name }} {{ data.advisor?.last_name }}</p>
         <p>{{ data.advisor?.email }} {{ data.advisor?.phone }}</p>
       </section>
-      <section class="panel stack">
+      <section :class="panel">
         <h2>Price and balance</h2>
         <p>Standard price · {{ formatNaira(data.sale.standard_price) }}</p>
         <p v-if="data.prospect?.proposed_amount">Prospect’s proposed price · {{ formatNaira(data.prospect.proposed_amount) }}</p>
@@ -367,11 +375,11 @@ function label(value: string) {
         <p>Verified payments · {{ formatNaira(data.verified) }}</p>
         <p v-if="data.balance !== null">Outstanding · {{ formatNaira(data.balance) }}</p>
       </section>
-      <section v-if="auth.role === 'director' && !data.concession && data.sale.stage === 'prospect'" class="panel stack">
+      <section v-if="auth.role === 'director' && !data.concession && data.sale.stage === 'prospect'" :class="panel">
         <h2>Concession</h2>
         <p>The assigned advisor can start a negotiation. The HOD then forwards it for Director review.</p>
       </section>
-      <section v-if="data.concession && (auth.role !== 'customer' || data.concession.approved_amount || data.concession.counteroffer_token)" id="transaction-concession" class="panel stack">
+      <section v-if="data.concession && (auth.role !== 'customer' || data.concession.approved_amount || data.concession.counteroffer_token)" id="transaction-concession" :class="panel" class="scroll-mt-20">
         <h2>Concession</h2>
         <p class="capitalize">{{ label(data.concession.status) }}</p>
         <p v-if="data.concession.proposed_amount">Proposed · {{ formatNaira(data.concession.proposed_amount) }}</p>
@@ -387,38 +395,40 @@ function label(value: string) {
         <p v-if="directorApproval && approvalPrice != null && !counterofferOpen">
           Price for approval <strong>{{ formatNaira(approvalPrice) }}</strong>
         </p>
-        <div v-if="(counterofferAction || directorApproval) && !counterofferOpen" class="actions">
-          <button v-if="directorApproval && approvalPrice != null" ref="approvalButton" type="button" class="button" :disabled="busy"
+        <div v-if="(counterofferAction || directorApproval) && !counterofferOpen" class="flex flex-wrap items-center gap-4">
+          <button v-if="directorApproval && approvalPrice != null" ref="approvalButton" type="button" :class="primaryButton" :disabled="busy"
             @click="submitAction(directorApproval, true)">Approve price and move to application</button>
-          <button v-if="counterofferAction" ref="counterofferButton" class="button" type="button" :disabled="busy" @click="openCounteroffer">
+          <button v-if="counterofferAction" ref="counterofferButton" :class="primaryButton" type="button" :disabled="busy" @click="openCounteroffer">
             Counter concession
           </button>
         </div>
-        <form v-if="counterofferOpen" ref="counterofferForm" class="stack" aria-label="Counter concession" @submit.prevent="submit">
+        <form v-if="counterofferOpen" ref="counterofferForm" class="grid gap-3" aria-label="Counter concession" @submit.prevent="submit">
           <label>Counteroffer amount (₦) <NairaInput v-model="form.amount" required /></label>
           <label>Message to the client <textarea v-model="form.comment" maxlength="2000" /></label>
-          <div class="actions">
-            <button class="button" :disabled="busy || !form.amount">Send counteroffer to client</button>
+          <div class="flex flex-wrap items-center gap-4">
+            <button :class="primaryButton" :disabled="busy || !form.amount">Send counteroffer to client</button>
             <button type="button" :disabled="busy" @click="cancelCounteroffer">Cancel</button>
           </div>
         </form>
       </section>
     </div>
 
-    <section v-if="data.clientFile" class="panel stack">
+    <section v-if="data.clientFile" :class="panel">
       <h2>Digital client folder</h2>
       <p v-if="data.clientFile.client_accounts"><strong>Hall 7 client account {{ data.clientFile.client_accounts.account_number }}</strong></p>
+      <NuxtLink v-if="auth.role === 'admin_officer' && data.clientFile.client_accounts"
+        :to="{ path:'/dashboard/client-folder', query:{ clientId:data.clientFile.client_accounts.account_number } }">View all client transactions</NuxtLink>
       <p>Opened {{ formatDateTime(data.clientFile.opened_at) }}</p>
-      <nav class="actions" aria-label="Client folder records">
+      <nav class="flex flex-wrap items-center gap-4" aria-label="Client folder records">
         <a v-if="data.offer" href="#client-offer">Offer letter</a>
         <a v-if="data.application" href="#client-kyc">Client KYC</a>
         <a v-if="data.payments.length" href="#client-payments">Payments and receipts</a>
       </nav>
     </section>
-    <section v-if="otherActions.length && !counterofferOpen && !advisorDraftOpen" id="transaction-actions" class="panel stack">
+    <section v-if="otherActions.length && !counterofferOpen && !advisorDraftOpen" id="transaction-actions" :class="panel" class="scroll-mt-20">
       <h2>Available actions</h2>
       <p>Choose what you want to do at this stage.</p>
-      <form class="stack" @submit.prevent="submit">
+      <form class="grid gap-3" @submit.prevent="submit">
         <label>Action <select v-model="selection" required>
           <option value="">Choose an action</option>
           <option v-for="action in otherActions" :key="(action.recordId ?? '') + action.command"
@@ -428,9 +438,10 @@ function label(value: string) {
           <label v-if="selected.amount">Amount (₦) <NairaInput :key="selection" v-model="form.amount" required /></label>
           <label v-if="selected.reason">Reason <textarea v-model="form.reason" maxlength="2000" required /></label>
           <label v-if="selected.comment">{{ selected.command === 'application_return' ? 'Correction request for the customer'
+            : selected.command === 'payment_reject' ? 'Reason for rejection'
             : selected.command === 'agreement_submit' ? 'Agreement details and special terms'
             : ['record_standard_acceptance','record_approved_price_acceptance'].includes(selected.command) ? 'How and when the client accepted' : 'Comments' }}
-            <textarea v-model="form.comment" maxlength="2000" :required="['application_return','investment_correction',
+            <textarea v-model="form.comment" maxlength="2000" :required="['application_return','investment_correction','payment_reject',
               'record_standard_acceptance','record_approved_price_acceptance','handover_record','transfer_record'].includes(selected.command)" />
           </label>
           <label v-if="selected.terms">Additional offer terms (optional) <textarea ref="offerTerms" v-model="form.terms" maxlength="4000" /></label>
@@ -442,11 +453,15 @@ function label(value: string) {
             <input v-model.trim="form.clientEmail" :readonly="!!data.identity?.email" type="email" maxlength="254">
           </label>
           <label v-if="selected.command === 'investment_prepare'">Document title <input v-model="form.title" required maxlength="150"></label>
+          <template v-if="selected.command === 'allocation_map_record'">
+            <label>Assigned plot or slot <input v-model.trim="form.title" required maxlength="150"></label>
+            <label>Street <input v-model.trim="form.reference" required maxlength="120"></label>
+          </template>
           <template v-if="selected.command === 'payment_submit'">
             <label>Bank transfer reference <input v-model="form.reference" required maxlength="120"></label>
             <label>Payment type <select v-model="form.paymentType"><option value="full">Full</option><option value="installment">Installment</option></select></label>
           </template>
-          <label v-if="selected.command === 'payment_verify'">Payment to verify
+          <label v-if="['payment_verify','payment_reject'].includes(selected.command)">Payment to review
             <select v-model="paymentId" required>
               <option value="" disabled>Choose a payment</option>
               <option v-for="payment in data.payments.filter(item => item.status === 'pending')" :key="payment.id" :value="payment.id">
@@ -456,7 +471,7 @@ function label(value: string) {
           </label>
           <template v-if="['application_submit','kyc_record'].includes(selected.command)">
             <ApplicationKycFields v-model="form.kyc" />
-            <div class="cards">
+            <div :class="cards">
               <label>Residential address <input v-model="form.address" required maxlength="300"></label>
               <IdentificationTypeSelect v-model="form.idType" :saved-type="data.application?.id_type" required />
               <label>Identification number <input v-model="form.idNumber" required maxlength="100"></label>
@@ -467,38 +482,38 @@ function label(value: string) {
               <label>{{ selected.command === 'kyc_record' ? 'Client name on the signed KYC' : 'Signature (full name)' }}
                 <input v-model="form.signature" required maxlength="150"></label>
             </div>
-            <label class="passport-photo">Passport photograph (JPG or PNG, up to 3 MB)
+            <label :class="passportUpload">Passport photograph (JPG or PNG, up to 3 MB)
               <input :key="selection + '-passport'" type="file" accept="image/png,image/jpeg"
                 :required="!data.application?.hasPassport" @change="pickPassport">
             </label>
-            <label class="application-declaration">
-              <input v-model="form.declaration" type="checkbox" required>
-              <span><strong>Declaration</strong>
-                <span>{{ selected.command === 'kyc_record' ? 'I confirm that I entered these details from the signed client copy.' : 'I confirm that the information in this application is accurate.' }}</span>
+            <label class="grid cursor-pointer grid-cols-[1.15rem_minmax(0,1fr)] items-start gap-3 rounded-lg border border-line bg-paper p-4">
+              <input class="mt-0.5! size-[1.15rem]! p-0! accent-brand" v-model="form.declaration" type="checkbox" required>
+              <span class="grid gap-1"><strong>Declaration</strong>
+                <span class="font-normal">{{ selected.command === 'kyc_record' ? 'I confirm that I entered these details from the signed client copy.' : 'I confirm that the information in this application is accurate.' }}</span>
               </span>
             </label>
           </template>
           <label v-if="selected.bucket">Attachment (up to 3 MB)
-            <input :key="selection" type="file" :accept="['investment-documents','signed-offer-letters'].includes(selected.bucket) ? 'application/pdf' : 'application/pdf,image/png,image/jpeg'"
+            <input :key="selection" type="file" :accept="['investment-documents','signed-offer-letters','allocation-maps'].includes(selected.bucket) ? 'application/pdf' : 'application/pdf,image/png,image/jpeg'"
               required @change="pickFile">
           </label>
-          <div><button class="button" :disabled="busy">{{ selected.label }}</button></div>
+          <div><button :class="primaryButton" :disabled="busy">{{ selected.label }}</button></div>
         </template>
       </form>
     </section>
     <p v-if="feedback" role="status">{{ feedback }}</p>
 
-    <section v-if="data.application || advisorDraft" id="client-kyc" class="panel stack">
+    <section v-if="data.application || advisorDraft" id="client-kyc" :class="panel" class="scroll-mt-20">
       <h2>Application and KYC</h2>
       <p v-if="draftFeedback" role="status">{{ draftFeedback }}</p>
       <div v-if="advisorDraft && !advisorDraftOpen">
-        <button ref="advisorDraftButton" class="button" type="button" :disabled="busy" @click="showAdvisorDraft(true)">
+        <button ref="advisorDraftButton" :class="primaryButton" type="button" :disabled="busy" @click="showAdvisorDraft(true)">
           Fill application for client
         </button>
       </div>
-      <form v-if="advisorDraftOpen" class="stack" aria-label="Client application draft" @submit.prevent="submit">
+      <form v-if="advisorDraftOpen" class="grid gap-3" aria-label="Client application draft" @submit.prevent="submit">
         <p>Enter the KYC details and attach the client’s passport photograph if available. The client can review and submit the draft in their portal.</p>
-        <div class="cards">
+        <div :class="cards">
           <label>Residential address <input ref="applicationAddress" v-model="form.address" maxlength="300"></label>
           <IdentificationTypeSelect v-model="form.idType" :saved-type="data.application?.id_type" />
           <label>Identification number <input v-model="form.idNumber" maxlength="100"></label>
@@ -508,42 +523,46 @@ function label(value: string) {
           <PaymentPlanSelect v-model="form.arrangement" :saved-plan="data.application?.payment_arrangement ?? data.prospect?.payment_arrangement" />
         </div>
         <ApplicationKycFields v-model="form.kyc" />
-        <label class="passport-photo">Passport photograph (JPG or PNG, up to 3 MB)
+        <label :class="passportUpload">Passport photograph (JPG or PNG, up to 3 MB)
           <input type="file" accept="image/png,image/jpeg" @change="pickPassport">
           <small v-if="data.application?.hasPassport">A photograph is already saved.</small>
         </label>
-        <div class="actions">
-          <button class="button" :disabled="busy">Save application draft</button>
+        <div class="flex flex-wrap items-center gap-4">
+          <button :class="primaryButton" :disabled="busy">Save application draft</button>
           <button type="button" :disabled="busy" @click="showAdvisorDraft(false)">Cancel</button>
         </div>
       </form>
       <template v-if="data.application">
       <div v-if="auth.role === 'ia' && data.identity?.email">
-        <button class="button" type="button" @click="copyApplicationLink">Copy application link</button>
+        <button :class="primaryButton" type="button" @click="copyApplicationLink">Copy application link</button>
       </div>
       <p class="capitalize">{{ label(data.application.status) }}</p>
       <p v-if="data.application.status === 'correction_requested' && data.application.customer_correction">{{ data.application.customer_correction }}</p>
       <p>{{ data.application.full_name }} · {{ data.application.email }} · {{ data.application.phone }}</p>
       <p v-if="data.application.address">{{ data.application.address }}</p>
-      <dl v-if="data.application.kyc_details" class="cards">
+      <dl v-if="data.application.kyc_details" :class="cards">
         <div v-for="field in applicationKycFields.filter(item => data?.application?.kyc_details?.[item.key])" :key="field.key">
           <dt>{{ field.label }}</dt><dd>{{ data.application.kyc_details[field.key] }}</dd>
         </div>
       </dl>
-      <dl v-if="data.application.id_type" class="cards">
+      <dl v-if="data.application.id_type" :class="cards">
         <div><dt>Identification</dt><dd>{{ data.application.id_type }} · {{ data.application.id_number }}</dd></div>
         <div><dt>Next of kin</dt><dd>{{ data.application.next_of_kin_name }} · {{ data.application.next_of_kin_phone }}</dd></div>
         <div><dt>Customer acknowledgement</dt><dd>{{ data.application.signature_name }}</dd></div>
       </dl>
-      <div v-if="['customer','ia','admin_officer','legal_officer'].includes(auth.role)" class="actions">
-        <button class="button" type="button" :disabled="previewLoading" @click="previewDocument('application',data.application.id)">
+      <div v-if="['customer','ia','admin_officer','legal_officer'].includes(auth.role)" class="flex flex-wrap items-center gap-4">
+        <button :class="primaryButton" type="button" :disabled="previewLoading" @click="previewDocument('application',data.application.id)">
           {{ previewLoading ? 'Loading preview…' : 'Preview application' }}
         </button>
+        <button v-if="auth.role === 'admin_officer' && data.application.hasPassport" type="button"
+          @click="download('passport',data.application.id)">Download passport photograph</button>
+        <button v-if="auth.role === 'admin_officer' && data.application.hasFile" type="button"
+          @click="download('application',data.application.id)">Download supporting KYC document</button>
       </div>
       </template>
     </section>
 
-    <section v-if="data.offer" id="client-offer" class="panel stack">
+    <section v-if="data.offer" id="client-offer" :class="panel" class="scroll-mt-20">
       <h2>Offer letter</h2>
       <p>{{ data.offer.offer_reference }} · Version {{ data.offer.version }} · {{ formatDate(data.offer.issued_at) }}</p>
       <p>{{ data.offer.customer_name }} · {{ data.offer.customer_address }}</p>
@@ -557,31 +576,45 @@ function label(value: string) {
       <p v-if="data.offer.payment_account"><strong>Company payment account</strong> · {{ data.offer.payment_account.bank_name }}
         · {{ data.offer.payment_account.account_name }} · {{ data.offer.payment_account.account_number }}</p>
       <p v-if="data.offer.signer_name"><strong>Signed by</strong> · {{ data.offer.signer_name }}</p>
-      <div class="actions">
-        <button class="button" type="button" :disabled="previewLoading" @click="previewDocument('offer',data.offer.id)">Read offer letter</button>
-        <button class="button" type="button" @click="downloadPdf('offer', data.offer.id)">Download offer PDF</button>
-        <button v-if="offerSignAction" class="button" type="button" @click="openOfferSignature">Sign offer</button>
+      <div class="flex flex-wrap items-center gap-4">
+        <button :class="primaryButton" type="button" :disabled="previewLoading" @click="previewDocument('offer',data.offer.id)">Read offer letter</button>
+        <button :class="primaryButton" type="button" @click="downloadPdf('offer', data.offer.id)">Download offer PDF</button>
+        <button v-if="offerSignAction" :class="primaryButton" type="button" @click="openOfferSignature">Sign offer</button>
       </div>
       <div v-if="data.offer.hasSignedCopy && ['customer','ia','admin_officer','finance_officer','legal_officer'].includes(auth.role)">
-        <button class="button" type="button" @click="download('signed_offer',data.offer.id)">Download signed offer</button>
+        <button :class="primaryButton" type="button" @click="download('signed_offer',data.offer.id)">Download signed offer</button>
+      </div>
+      <div v-if="data.offerHistory?.length" class="grid gap-3">
+        <h3>Offer letter versions</h3>
+        <ul>
+          <li v-for="letter in data.offerHistory" :key="letter.id">
+            <button type="button" @click="downloadPdf('offer',letter.id)">{{ letter.reference }} · Version {{ letter.version }} · {{ letter.validity }}</button>
+          </li>
+        </ul>
       </div>
     </section>
 
     <p v-if="previewError" role="alert">{{ previewError }}</p>
-    <dialog ref="applicationPreview" class="application-preview" aria-labelledby="application-preview-title" @close="releaseApplicationPreview">
-      <div class="actions application-preview-header">
+    <section v-if="data.allocationMap" id="client-project-map" :class="panel" class="scroll-mt-20">
+      <h2>Project map</h2>
+      <p>{{ data.sale.property_projects?.name }} · {{ data.allocationMap.plot }} · {{ data.allocationMap.street }}</p>
+      <div><button :class="primaryButton" type="button" @click="download('allocation_map',data.allocationMap.id)">Download allocation map</button></div>
+    </section>
+    <dialog ref="applicationPreview" class="fixed inset-0 m-auto max-h-[95dvh] w-[min(68rem,96vw)] max-w-none rounded-xl border border-line bg-white p-4 text-ink backdrop:bg-black/60" aria-labelledby="application-preview-title" @close="releaseApplicationPreview">
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-4">
         <h2 id="application-preview-title">{{ previewKind === 'offer' ? 'Offer letter preview' : 'Saved application preview' }}</h2>
-        <button class="button" type="button" autofocus @click="applicationPreview?.close()">Close preview</button>
+        <button :class="primaryButton" type="button" autofocus @click="applicationPreview?.close()">Close preview</button>
       </div>
-      <iframe v-if="applicationPreviewUrl" :src="applicationPreviewUrl" :title="previewKind === 'offer' ? 'Offer letter PDF' : 'Saved property application PDF'"></iframe>
+      <iframe class="block h-[72dvh] w-full border border-line" v-if="applicationPreviewUrl" :src="applicationPreviewUrl" :title="previewKind === 'offer' ? 'Offer letter PDF' : 'Saved property application PDF'"></iframe>
     </dialog>
 
-    <section v-if="data.payments.length" id="client-payments" class="panel stack">
+    <section v-if="data.payments.length" id="client-payments" :class="panel" class="scroll-mt-20">
       <h2>Payment history</h2>
-      <div class="table-wrap"><table>
+      <div class="overflow-x-auto"><table>
         <thead><tr><th>Bank reference</th><th>Amount</th><th>Status</th><th>Receipt</th><th>Evidence</th></tr></thead>
         <tbody><tr v-for="payment in data.payments" :key="payment.id">
-          <td>{{ payment.bank_transfer_reference }}</td><td>{{ formatNaira(payment.amount) }}</td><td>{{ payment.status }}</td>
+          <td>{{ payment.bank_transfer_reference }}</td><td>{{ formatNaira(payment.amount) }}</td>
+          <td>{{ payment.status }}<p v-if="payment.rejectionReason">{{ payment.rejectionReason }}</p></td>
           <td><button v-if="payment.receipt" type="button" @click="downloadPdf('receipt', payment.id)">{{ payment.receipt }}</button><span v-else>—</span></td>
           <td><button v-if="payment.hasFile && ['customer','finance_officer','ia','admin_officer','legal_officer'].includes(auth.role)"
             type="button" @click="download('payment', payment.id)">Download</button></td>
@@ -589,10 +622,10 @@ function label(value: string) {
       </table></div>
     </section>
 
-    <section v-if="data.agreement" id="transaction-agreement" class="panel stack">
+    <section v-if="data.agreement" id="transaction-agreement" :class="panel" class="scroll-mt-20">
       <h2>Sales agreement</h2>
       <p>Version {{ data.agreement.version }} · {{ label(data.agreement.status) }}</p>
-      <dl class="cards">
+      <dl :class="cards">
         <div v-for="(value, key) in data.agreement.snapshot" :key="key">
           <dt class="capitalize">{{ label(key) }}</dt>
           <dd>{{ ['price','initial_deposit','paid','balance','outstanding_balance'].includes(key) ? formatNaira(String(value)) : value }}</dd>
@@ -603,35 +636,43 @@ function label(value: string) {
       <p v-if="['submitted','admin_signed','finance_signed'].includes(data.agreement.status)">Administration and Finance must both sign this version.</p>
       <p v-if="data.agreement.admin_comments">Administration comments · {{ data.agreement.admin_comments }}</p>
       <p v-if="data.agreement.finance_comments">Finance comments · {{ data.agreement.finance_comments }}</p>
-      <div><button class="button" type="button" @click="downloadPdf('agreement', data.agreement.id)">Download agreement PDF</button></div>
+      <div><button :class="primaryButton" type="button" @click="downloadPdf('agreement', data.agreement.id)">Download agreement PDF</button></div>
     </section>
 
-    <section v-if="data.documents.length" id="transaction-documents" class="panel stack">
+    <section v-if="data.documents.length" id="transaction-documents" :class="panel" class="scroll-mt-20">
       <h2>Investment documents</h2>
-      <div v-for="document in data.documents" :key="document.id" class="actions">
+      <div v-for="document in data.documents" :key="document.id" class="flex flex-wrap items-center gap-4">
         <strong>{{ document.title }}</strong><span class="capitalize">{{ label(document.status) }}</span>
         <span v-if="document.issued_at">{{ formatDate(document.issued_at) }}</span>
         <button v-if="document.status === 'issued' || auth.role === 'legal_officer'"
-          class="button" type="button" @click="download('investment', document.id)">Download</button>
+          :class="primaryButton" type="button" @click="download('investment', document.id)">Download</button>
       </div>
     </section>
 
-    <section v-if="data.history.length" class="panel stack">
-      <h2>Stage history</h2>
-      <ol class="stack">
-        <li v-for="(entry, index) in data.history" :key="index">
-          {{ formatDate(entry.created_at) }} · {{ label(entry.to_stage) }} · {{ entry.performed_by_role }}
+    <section v-if="data.history.length" id="transaction-history" :class="panel" class="scroll-mt-20" aria-labelledby="transaction-history-heading">
+      <h2 id="transaction-history-heading">Stage history</h2>
+      <ol class="ms-1.5 border-s-2 border-line ps-5">
+        <li v-for="(entry, index) in data.history" :key="entry.id ?? index" class="relative pb-4 last:pb-0 before:absolute before:-start-[1.38rem] before:top-1.5 before:size-2 before:rounded-full before:bg-brand before:content-['']">
+          <strong>{{ stageHistoryTitle(entry.from_stage, entry.to_stage) }}</strong>
+          <p v-if="entry.from_stage && entry.from_stage !== entry.to_stage">{{ stageName(entry.from_stage) }} → {{ stageName(entry.to_stage) }}</p>
+          <p class="text-sm text-[#456257] tabular-nums">
+            <time :datetime="entry.created_at">{{ formatDateTime(entry.created_at) }}</time>
+            <span v-if="entry.performed_by_role"> · {{ historyRole(entry.performed_by_role) }}</span>
+          </p>
         </li>
       </ol>
     </section>
-    <section v-if="data.activity.length" class="panel stack">
+    <section v-if="data.activity.length" :class="panel">
       <h2 id="recent-activity-heading">Recent activity</h2>
-      <div class="activity-scroll" role="region" aria-labelledby="recent-activity-heading" tabindex="0">
-        <ol class="stack">
+      <div class="max-h-[min(22rem,50vh)] overflow-auto pe-3 wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand" role="region" aria-labelledby="recent-activity-heading" tabindex="0">
+        <ol class="grid gap-3">
           <li v-for="(entry, index) in data.activity" :key="index">
-            <strong class="capitalize">{{ label(entry.action) }}</strong>
-            <p>{{ formatDateTime(entry.created_at) }} · {{ entry.user_role }}</p>
-            <p v-if="entry.amount">{{ formatNaira(entry.amount) }}</p>
+            <strong>{{ activityTitle(entry.action) }}</strong>
+            <p class="text-sm text-[#456257] tabular-nums">
+              <time :datetime="entry.created_at">{{ formatDateTime(entry.created_at) }}</time>
+              <span v-if="entry.user_role"> · {{ historyRole(entry.user_role) }}</span>
+            </p>
+            <p v-if="entry.amount != null">{{ formatNaira(entry.amount) }}</p>
             <p v-if="entry.comment">{{ entry.comment }}</p>
           </li>
         </ol>
@@ -639,27 +680,3 @@ function label(value: string) {
     </section>
   </template>
 </template>
-
-<style scoped>
-.transaction-heading { padding:clamp(1.1rem,3vw,1.8rem); }
-.transaction-heading .actions { gap:.45rem 1rem; }
-.transaction-heading .actions a { font-weight:650; text-decoration:underline; text-underline-offset:.2em; }
-.transaction-heading summary { width:fit-content; color:#20513d; font-weight:650; cursor:pointer; }
-.transaction-stage { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; color:#435c50; }
-.transaction-stage strong { padding:.2rem .55rem; border-radius:.4rem; background:#e7f2eb; color:#234d3c; }
-.transaction-steps { display:flex; flex-wrap:wrap; gap:.35rem; margin-top:.6rem; }
-.transaction-steps li { padding:.25rem .55rem; border:1px solid #dce7e0; border-radius:.4rem; font-size:.85rem; }
-.transaction-steps li[aria-current] { background:#175642; color:#fff; }
-section[id] { scroll-margin-top:5rem; }
-.passport-photo { width:min(100%,24rem); padding:.9rem; border:1px dashed var(--line-strong); border-radius:.5rem; }
-.application-declaration { display:grid; grid-template-columns:1.15rem minmax(0,1fr); align-items:start; gap:.75rem; padding:1rem; background:var(--paper); border:1px solid var(--line); border-radius:.6rem; cursor:pointer; }
-.application-declaration input { width:1.15rem; height:1.15rem; margin:.17rem 0 0; padding:0; accent-color:var(--brand); }
-.application-declaration > span { display:grid; gap:.2rem; }
-.application-declaration > span > span { color:var(--ink-muted,var(--ink)); font-weight:400; }
-.activity-scroll { max-height:min(22rem,50vh); overflow:auto; padding-inline-end:.75rem; overflow-wrap:anywhere; }
-.activity-scroll:focus-visible { outline:2px solid var(--brand); outline-offset:3px; }
-.application-preview { position:fixed; inset:0; margin:auto; padding:1rem; width:min(68rem,96vw); max-height:95dvh; background:white; color:var(--ink); border:1px solid var(--line); border-radius:.75rem; }
-.application-preview::backdrop { background:#0009; }
-.application-preview-header { justify-content:space-between; margin-bottom:.75rem; }
-.application-preview iframe { display:block; width:100%; height:72dvh; border:1px solid var(--line); }
-</style>

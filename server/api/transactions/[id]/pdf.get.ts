@@ -18,6 +18,10 @@ export default defineEventHandler(async (event) => {
       .select('offer_reference,version,customer_name,customer_address,project_name,interested_unit,area_sqm,agreed_price,payment_arrangement,terms,issued_at,property_location,property_type,unit_count,payment_account,issuer_name,status,signer_name,customer_acknowledged_at,acceptance_method')
       .eq('id',recordId).eq('transaction_id',sale.id).not('issued_at','is',null).maybeSingle()
     if (!data) throw createError({ statusCode:404,statusMessage:'Offer letter not found' })
+    const { data: newerOffer, error: versionError } = await admin.from('offer_letters').select('id')
+      .eq('transaction_id',sale.id).gt('version',data.version).not('issued_at','is',null).limit(1).maybeSingle()
+    if (versionError) throw createError({ statusCode:500,statusMessage:'Offer version could not be verified' })
+    const valid = !newerOffer && data.status !== 'customer_declined'
     const date = (value: string | null) => value
       ? new Date(value).toLocaleDateString('en-NG',{year:'numeric',month:'short',day:'numeric',timeZone:'Africa/Lagos'}) : null
     const company = data.issuer_name || 'Hall 7 Real Estate Company'
@@ -25,7 +29,7 @@ export default defineEventHandler(async (event) => {
       ? await useStorage('assets:branding').getItemRaw<Uint8Array>('hall-7-logo.png') : undefined
     const pdf = await renderApplicationLetter({
       documentTitle:'OFFER LETTER', company, logo, project:data.project_name, reference:data.offer_reference,
-      status:String(data.status).replaceAll('_',' '),
+      status:valid ? 'CURRENT' : 'INVALID',
       opening:[
         'Dear ' + data.customer_name + ',',
         company + ' is pleased to offer you the property described below at the agreed price and on the payment plan shown in this letter.',
@@ -55,7 +59,8 @@ export default defineEventHandler(async (event) => {
       ],
       closing:[
         data.terms,
-        'To accept, sign this offer in your Hall 7 client portal. Then follow the payment instructions for the accepted offer and upload your payment evidence in the portal.',
+        valid ? 'To accept, sign this offer in your Hall 7 client portal. Then follow the payment instructions for the accepted offer and upload your payment evidence in the portal.'
+          : 'This offer is retained for your records.',
       ],
       footer:'Please quote the offer reference when contacting Hall 7 about this transaction.',
     })

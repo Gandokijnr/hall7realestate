@@ -107,5 +107,15 @@ createServer(async (request,response) => {
       is_read:false,created_at:'2026-12-05T12:00:00Z' }]))
   }
   if (url.pathname === '/rest/v1/rpc/erp_link_customer') return response.end('null')
+  if (url.pathname === '/rest/v1/rpc/erp_client_folder' && profile.system_role === 'admin_officer') {
+    const { client_number } = JSON.parse(Buffer.concat(await Array.fromAsync(request)).toString())
+    return response.end(JSON.stringify(client_number === 'H7-00000000001' ? {
+      clientId:client_number, clientName:'Tobi Lawal',
+      transactions:sales.map((sale,index) => ({
+        id:sale.id, reference:sale.reference_number, stage:sale.stage,
+        project:sale.property_projects.name, company:index ? 'step_1' : 'hall_7',
+      })),
+    } : null))
+  }
   return response.end('[]')
 }).listen(Number(process.env.ERP_E2E_FIXTURE_PORT ?? '43138'),'127.0.0.1')
