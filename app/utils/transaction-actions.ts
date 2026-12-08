@@ -79,9 +79,6 @@ export function transactionActions(data: TransactionDetail, role: RoleKey): Acti
     if (sale.stage === 'offer_letter' && ['submitted','resubmitted','reviewed'].includes(application?.status ?? '')) {
       actions.push({ command:offer ? 'offer_reissue' : 'offer_issue',label:offer ? 'Generate revised offer letter' : 'Generate offer letter',terms:true })
     }
-    if (sale.stage === 'offer_letter' && offer?.status === 'issued') {
-      actions.push({ command:'offer_record_signature',label:'Record signed paper offer',recordId:offer.id,bucket:'signed-offer-letters' })
-    }
     if (sale.stage === 'application' && (canSubmitKyc || (!application && sale.application_status === 'draft'))) {
       actions.push({ command:'application_save_draft',label:'Save application draft' })
     }

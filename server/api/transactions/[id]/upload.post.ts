@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 
-const destinations = z.enum(['application-documents','signed-offer-letters','payment-evidence','investment-documents','allocation-maps'])
+const destinations = z.enum(['application-documents','payment-evidence','investment-documents','allocation-maps'])
 const limit = 3 * 1024 * 1024
 
 export default defineEventHandler(async (event) => {
@@ -12,7 +12,6 @@ export default defineEventHandler(async (event) => {
     'application-documents': ['customer','ia'].includes(ctx.role)
       && ['draft','correction_requested'].includes(sale.application_status ?? '')
       && (sale.stage === 'application' || ['issued','customer_accepted','customer_declined'].includes(sale.offer_status ?? '')),
-    'signed-offer-letters': ctx.role === 'ia' && sale.stage === 'offer_letter' && sale.offer_status === 'issued',
     'payment-evidence': ['customer','ia'].includes(ctx.role) && sale.offer_status === 'customer_accepted',
     'investment-documents': ctx.role === 'legal_officer' && sale.agreement_status === 'internally_complete',
     'allocation-maps': ctx.role === 'admin_officer',
@@ -29,7 +28,7 @@ export default defineEventHandler(async (event) => {
   const type = prefix.startsWith('255044462d') ? ['pdf','application/pdf'] :
     prefix.startsWith('ffd8ff') ? ['jpg','image/jpeg'] :
     prefix === '89504e470d0a1a0a' ? ['png','image/png'] : null
-  if (!type || file.type !== type[1] || (['signed-offer-letters','investment-documents','allocation-maps'].includes(bucket.data) && type[0] !== 'pdf')) {
+  if (!type || file.type !== type[1] || (['investment-documents','allocation-maps'].includes(bucket.data) && type[0] !== 'pdf')) {
     throw createError({ statusCode: 415, statusMessage: 'Unsupported file format' })
   }
   const path = [sale.id, ctx.userId, randomUUID() + '.' + type[0]].join('/')

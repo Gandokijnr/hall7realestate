@@ -5,7 +5,7 @@ const text = (limit: number) => z.string().trim().min(1).max(limit)
 const action = z.object({
   command: z.enum(['accept_standard','record_standard_acceptance','record_approved_price_acceptance',
     'application_open','application_save_draft','application_submit','kyc_record','application_review','application_return',
-    'offer_issue','offer_reissue','offer_accept','offer_decline','offer_record_signature','payment_submit','payment_verify','payment_reject','client_file_open','agreement_submit',
+    'offer_issue','offer_reissue','offer_accept','offer_decline','payment_submit','payment_verify','payment_reject','client_file_open','agreement_submit',
     'agreement_admin_sign','agreement_admin_return','agreement_finance_sign','agreement_finance_return',
     'investment_prepare','investment_ready','investment_issue','investment_correction','handover_record','transfer_record','allocation_map_record']),
   recordId: z.uuid().optional(), version: z.number().int().positive().optional(), comment: z.string().max(2000).optional(),
@@ -33,10 +33,13 @@ const action = z.object({
 })
 
 export default defineEventHandler(async (event) => {
-  const { sale, client } = await requireSale(event)
+  const { ctx, sale, client } = await requireSale(event)
   const input = action.safeParse(await readBody(event))
   if (!input.success) throw createError({ statusCode: 400, statusMessage: 'Check the action and required fields' })
   const { command, applicationDraft, ...payload } = input.data
+  if (command === 'offer_accept' && ctx.role !== 'customer') {
+    throw createError({ statusCode: 403, statusMessage: 'Only the client can sign their offer letter' })
+  }
   if (command === 'application_save_draft' && !applicationDraft) {
     throw createError({ statusCode: 400, statusMessage: 'Application details are required' })
   }

@@ -499,7 +499,7 @@ function label(value: string) {
             </label>
           </template>
           <label v-if="selected.bucket">Attachment (up to 3 MB)
-            <input :key="selection" type="file" :accept="['investment-documents','signed-offer-letters','allocation-maps'].includes(selected.bucket) ? 'application/pdf' : 'application/pdf,image/png,image/jpeg'"
+            <input :key="selection" type="file" :accept="['investment-documents','allocation-maps'].includes(selected.bucket) ? 'application/pdf' : 'application/pdf,image/png,image/jpeg'"
               required @change="pickFile">
           </label>
           <div><button :class="primaryButton" :disabled="busy">{{ selected.label }}</button></div>
