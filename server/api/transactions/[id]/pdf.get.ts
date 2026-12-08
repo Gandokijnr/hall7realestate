@@ -2,6 +2,7 @@ import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
 import { companyName } from '~~/shared/branding'
 import type { ApplicationKyc } from '~~/shared/application-kyc'
 import { renderApplicationLetter } from '../../../utils/application-letter'
+import { renderPaymentReceipt } from '../../../utils/payment-receipt'
 import { readWithOptionalColumns } from '../../../utils/read-with-optional-columns'
 import type { Database } from '~/types/database.generated'
 import { z } from 'zod'
@@ -185,16 +186,44 @@ export default defineEventHandler(async (event) => {
       }
     }
   } else {
-    const [{ data },{ data:customer }] = await Promise.all([
-      admin.from('payments').select('amount,bank_transfer_reference,verified_at,payment_receipts(receipt_number)')
+    const [payment, offer] = await Promise.all([
+      admin.from('payments').select('verified_at,payment_receipts(receipt_number,amount,issued_by)')
         .eq('id',recordId).eq('transaction_id',sale.id).eq('status','verified').maybeSingle(),
-      admin.from('customers').select('full_name').eq('id',sale.customer_id).maybeSingle(),
+      readWithOptionalColumns('offer_letters',
+        'offer_reference,customer_name,customer_address,project_name,property_type,property_location,interested_unit,area_sqm,agreed_price,payment_account',
+        ['issuer_name'], columns => admin.from('offer_letters').select(columns)
+          .eq('transaction_id',sale.id).eq('status','customer_accepted').order('version',{ ascending:false }).limit(1).maybeSingle()
+          .overrideTypes<OfferPreview, { merge:false }>()),
     ])
-    if (data?.payment_receipts) {
-      const receipt = Array.isArray(data.payment_receipts) ? data.payment_receipts[0] : data.payment_receipts
-      if (receipt) lines = [['Receipt number',receipt.receipt_number],['Client',customer?.full_name],['Verified amount (NGN)',data.amount],
-        ['Transfer reference',data.bank_transfer_reference],['Verified at',data.verified_at]]
+    if (payment.error || offer.error) {
+      throw createError({ statusCode:500,statusMessage:'Payment receipt could not be loaded' })
     }
+    const verifiedAt = payment.data?.verified_at
+    const entries = payment.data?.payment_receipts
+    const receipt = Array.isArray(entries) ? entries[0] : entries
+    const letter = offer.data
+    if (!receipt || !verifiedAt || !letter) throw createError({ statusCode:404,statusMessage:'Verified receipt and accepted offer required' })
+    const [verified, issuer] = await Promise.all([
+      admin.from('payments').select('amount').eq('transaction_id',sale.id).eq('status','verified').lte('verified_at',verifiedAt),
+      admin.from('profiles').select('first_name,last_name').eq('id',receipt.issued_by).maybeSingle(),
+    ])
+    if (verified.error || issuer.error) throw createError({ statusCode:500,statusMessage:'Payment receipt details could not be loaded' })
+    const paidKobo = verified.data.reduce((total, item) => total + Math.round(Number(item.amount) * 100),0)
+    const company = letter.issuer_name || companyName
+    const logo = await useStorage('assets:branding').getItemRaw<Uint8Array>('hall-7-logo.png')
+    const pdf = await renderPaymentReceipt({
+      reference:letter.offer_reference, number:receipt.receipt_number, company, logo,
+      date:new Date(verifiedAt).toLocaleDateString('en-NG',{ day:'numeric',month:'long',year:'numeric',timeZone:'Africa/Lagos' }),
+      customer:letter.customer_name, address:letter.customer_address,
+      amount:Number(receipt.amount), outstanding:Math.max(0,Math.round(Number(letter.agreed_price) * 100) - paidKobo) / 100,
+      property:[letter.interested_unit,letter.property_type,letter.area_sqm ? `${letter.area_sqm} sqm` : null,letter.project_name,letter.property_location].filter(Boolean).join(', '),
+      bank:letter.payment_account?.bank_name,
+      officer:issuer.data ? [issuer.data.first_name,issuer.data.last_name].filter(Boolean).join(' ') : undefined,
+    })
+    setHeader(event,'Content-Type','application/pdf')
+    setHeader(event,'Content-Disposition','inline; filename="payment-receipt-' + recordId + '.pdf"')
+    setHeader(event,'Cache-Control','private, no-store')
+    return Buffer.from(pdf)
   }
   if (!lines.length) throw createError({ statusCode: 404, statusMessage: 'Document not found' })
 

@@ -1,5 +1,6 @@
 import type { Database } from '~/types/database.generated'
 import { readWithOptionalColumns } from '../../../utils/read-with-optional-columns'
+import { paymentEvidenceRoles } from '../../../utils/sales-access'
 
 type ApplicationRow = Database['public']['Tables']['application_forms']['Row']
 type OfferRow = Database['public']['Tables']['offer_letters']['Row']
@@ -31,7 +32,7 @@ export default defineEventHandler(async (event) => {
       columns => admin.from('offer_letters').select(columns)
         .eq('transaction_id', sale.id).order('version',{ ascending:false })
         .overrideTypes<Partial<OfferRow>[], { merge:false }>()),
-    admin.from('payments').select('id,amount,payment_type,status,bank_transfer_reference,created_at,verified_at,verification_remarks,evidence_path,payment_receipts(id,receipt_number)')
+    admin.from('payments').select('id,amount,payment_type,status,created_at,verified_at,verification_remarks,evidence_path,payment_receipts(id,receipt_number)')
       .eq('transaction_id', sale.id).order('created_at', { ascending: false }),
     agreementVisible ? admin.from('sales_agreements').select('id,status,version,admin_signed_at,finance_signed_at,admin_comments,finance_comments')
       .eq('transaction_id', sale.id).maybeSingle() : null,
@@ -96,7 +97,7 @@ export default defineEventHandler(async (event) => {
       } : {}),
     } : null,
     payments: paymentData.map(({ evidence_path, payment_receipts, verification_remarks, ...payment }) => ({
-      ...payment, hasFile: !!evidence_path,
+      ...payment, hasFile: !!evidence_path && paymentEvidenceRoles.includes(ctx.role),
       rejectionReason: payment.status === 'rejected' ? verification_remarks : undefined,
       receipt: (Array.isArray(payment_receipts) ? payment_receipts[0] : payment_receipts)?.receipt_number ?? null,
     })),

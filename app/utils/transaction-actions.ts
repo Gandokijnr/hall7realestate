@@ -31,7 +31,7 @@ export interface TransactionDetail {
     payment_account:{ bank_name:string; account_name:string; account_number:string } | null
   } | null
   offerHistory?: { id:string; reference:string; version:number; validity:'CURRENT' | 'INVALID' }[]
-  payments: { id: string; status: string; amount: number; bank_transfer_reference: string; hasFile: boolean; rejectionReason?:string | null;
+  payments: { id: string; status: string; amount: number; created_at: string; hasFile: boolean; rejectionReason?:string | null;
     receipt: string | null }[]
   agreement: { id: string; status: string; version: number; snapshot?: Record<string, string | number | null>
     admin_signed_at: string | null; finance_signed_at: string | null; admin_comments?: string; finance_comments?: string } | null

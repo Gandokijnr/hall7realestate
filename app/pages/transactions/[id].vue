@@ -250,7 +250,8 @@ const applicationPreview = ref<HTMLDialogElement>()
 const applicationPreviewUrl = ref('')
 const previewLoading = ref(false)
 const previewError = ref('')
-const previewTitles = { application:'Saved application preview', offer:'Offer letter preview', signed_offer:'Signed offer copy preview', allocation_map:'Allocation map preview' }
+const previewTitles = { application:'Saved application preview', offer:'Offer letter preview', signed_offer:'Signed offer copy preview', allocation_map:'Allocation map preview', payment:'Transaction receipt preview', receipt:'Company receipt preview' }
+const previewIsImage = ref(false)
 const previewKind = ref<keyof typeof previewTitles>('application')
 const previewRecordId = ref('')
 const canPreviewApplication = computed(() => ['customer','ia','admin_officer','legal_officer'].includes(auth.role))
@@ -262,7 +263,7 @@ watch([allocationMapSection, () => route.hash], ([section, hash]) => {
 async function pdfFile(kind: string, recordId: string) {
   const { data } = await client.auth.getSession()
   if (!data.session) throw new Error('Your session has expired.')
-  return $fetch<Blob>(endpoint + (kind === 'signed_offer' ? '/document' : '/pdf'), {
+  return $fetch<Blob>(endpoint + (['signed_offer','payment'].includes(kind) ? '/document' : '/pdf'), {
     query: { kind, recordId }, responseType: 'blob',
     headers: { Authorization: 'Bearer ' + data.session.access_token },
   })
@@ -284,6 +285,7 @@ async function previewDocument(kind: keyof typeof previewTitles, recordId: strin
     if (!applicationPreview.value || (replacingPreview && !applicationPreview.value.open)) return
     releaseApplicationPreview()
     previewKind.value = kind
+    previewIsImage.value = pdf.type.startsWith('image/')
     previewRecordId.value = recordId
     applicationPreviewUrl.value = URL.createObjectURL(pdf)
     if (!applicationPreview.value.open) applicationPreview.value.showModal()
@@ -467,17 +469,18 @@ function label(value: string) {
             <label>Street <input v-model.trim="form.reference" required maxlength="120"></label>
           </template>
           <template v-if="selected.command === 'payment_submit'">
-            <label>Bank transfer reference <input v-model="form.reference" required maxlength="120"></label>
             <label>Payment type <select v-model="form.paymentType"><option value="full">Full</option><option value="installment">Installment</option></select></label>
           </template>
           <label v-if="['payment_verify','payment_reject'].includes(selected.command)">Payment to review
             <select v-model="paymentId" required>
               <option value="" disabled>Choose a payment</option>
               <option v-for="payment in data.payments.filter(item => item.status === 'pending')" :key="payment.id" :value="payment.id">
-                {{ payment.bank_transfer_reference }} · {{ formatNaira(payment.amount) }}
+                {{ formatDate(payment.created_at) }} · {{ formatNaira(payment.amount) }}
               </option>
             </select>
           </label>
+          <button v-if="['payment_verify','payment_reject'].includes(selected.command) && data.payments.some(payment => payment.id === paymentId && payment.hasFile)"
+            type="button" :disabled="previewLoading" @click="previewDocument('payment',paymentId)">View transaction receipt</button>
           <template v-if="['application_submit','kyc_record'].includes(selected.command)">
             <ApplicationKycFields v-model="form.kyc" />
             <div :class="cards">
@@ -502,7 +505,7 @@ function label(value: string) {
               </span>
             </label>
           </template>
-          <label v-if="selected.bucket">Attachment (up to 3 MB)
+          <label v-if="selected.bucket">{{ selected.command === 'payment_submit' ? 'Transaction receipt (JPG, PNG or PDF, up to 3 MB)' : 'Attachment (up to 3 MB)' }}
             <input :key="selection" type="file" :accept="['investment-documents','allocation-maps'].includes(selected.bucket) ? 'application/pdf' : 'application/pdf,image/png,image/jpeg'"
               required @change="pickFile">
           </label>
@@ -591,19 +594,20 @@ function label(value: string) {
         </details>
       </div>
       <p v-if="previewError" role="alert">{{ previewError }}</p>
-      <iframe class="block h-[72dvh] w-full border border-line" v-if="applicationPreviewUrl" :src="applicationPreviewUrl" :title="previewTitles[previewKind] + ' PDF'"></iframe>
+      <img v-if="applicationPreviewUrl && previewIsImage" class="mx-auto max-h-[72dvh] max-w-full object-contain" :src="applicationPreviewUrl" alt="Uploaded transaction receipt">
+      <iframe v-else-if="applicationPreviewUrl" class="block h-[72dvh] w-full border border-line" :src="applicationPreviewUrl" :title="previewTitles[previewKind] + ' PDF'"></iframe>
     </dialog>
 
     <section v-if="data.payments.length" id="client-payments" :class="panel" class="scroll-mt-20">
       <h2>Payment history</h2>
       <div class="overflow-x-auto"><table>
-        <thead><tr><th>Bank reference</th><th>Amount</th><th>Status</th><th>Receipt</th><th>Evidence</th></tr></thead>
+        <thead><tr><th>Submitted</th><th>Amount</th><th>Status</th><th>Company receipt</th><th>Transaction receipt</th></tr></thead>
         <tbody><tr v-for="payment in data.payments" :key="payment.id">
-          <td>{{ payment.bank_transfer_reference }}</td><td>{{ formatNaira(payment.amount) }}</td>
+          <td>{{ formatDate(payment.created_at) }}</td><td>{{ formatNaira(payment.amount) }}</td>
           <td>{{ payment.status }}<p v-if="payment.rejectionReason">{{ payment.rejectionReason }}</p></td>
-          <td><button v-if="payment.receipt" type="button" @click="downloadPdf('receipt', payment.id)">{{ payment.receipt }}</button><span v-else>—</span></td>
-          <td><button v-if="payment.hasFile && ['customer','finance_officer','ia','admin_officer','legal_officer'].includes(auth.role)"
-            type="button" @click="download('payment', payment.id)">Download</button></td>
+          <td><button v-if="payment.receipt" type="button" :disabled="previewLoading" @click="previewDocument('receipt',payment.id)">Preview company receipt</button><span v-else>—</span></td>
+          <td><button v-if="payment.hasFile" type="button" :disabled="previewLoading"
+            @click="previewDocument('payment',payment.id)">View transaction receipt</button><span v-else>—</span></td>
         </tr></tbody>
       </table></div>
     </section>

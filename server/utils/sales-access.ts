@@ -1,6 +1,8 @@
 import type { H3Event } from 'h3'
 import { z } from 'zod'
 
+export const paymentEvidenceRoles = ['customer','ia','admin_officer','finance_officer','coo','director','legal_officer']
+
 export async function requireCurrentAllocationMap(event: H3Event, saleId: string, recordId: string) {
   const { data, error } = await adminClient(event).from('property_allocation_maps').select('id,file_path')
     .eq('transaction_id',saleId).order('version',{ ascending:false }).limit(1).maybeSingle()

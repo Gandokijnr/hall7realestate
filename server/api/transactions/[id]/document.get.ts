@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { paymentEvidenceRoles } from '../../../utils/sales-access'
 
 export default defineEventHandler(async (event) => {
   const { sale, ctx } = await requireSale(event)
@@ -30,7 +31,7 @@ export default defineEventHandler(async (event) => {
     path = data?.signed_offer_path
     bucket = 'signed-offer-letters'
   } else if (kind === 'payment') {
-    if (!['customer','finance_officer','ia','admin_officer','legal_officer'].includes(ctx.role)) {
+    if (!paymentEvidenceRoles.includes(ctx.role)) {
       throw createError({ statusCode: 403, statusMessage: 'Document access denied' })
     }
     const { data } = await admin.from('payments').select('evidence_path').eq('id', recordId)
@@ -47,12 +48,15 @@ export default defineEventHandler(async (event) => {
     bucket = 'application-documents'
   }
   if (!path) throw createError({ statusCode: 404, statusMessage: 'Document not found' })
-  if (kind === 'signed_offer') {
+  if (kind === 'signed_offer' || kind === 'payment') {
+    const extension = path.split('.').pop()?.toLowerCase()
+    const contentType = extension === 'jpg' || extension === 'jpeg' ? 'image/jpeg'
+      : extension === 'png' ? 'image/png' : 'application/pdf'
     const { data, error } = await admin.storage.from(bucket).download(path)
     if (error || !data) throw createError({ statusCode: 502, statusMessage: 'Document storage is unavailable' })
     await audit(event,'document_previewed','transaction_document',recordId,ctx,null,{ transactionId:sale.id,kind })
-    setHeader(event,'Content-Type','application/pdf')
-    setHeader(event,'Content-Disposition','inline; filename="signed-offer.pdf"')
+    setHeader(event,'Content-Type',contentType)
+    setHeader(event,'Content-Disposition','inline')
     setHeader(event,'Cache-Control','private, no-store')
     return Buffer.from(await data.arrayBuffer())
   }

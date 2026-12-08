@@ -37,6 +37,9 @@ export default defineEventHandler(async (event) => {
   const input = action.safeParse(await readBody(event))
   if (!input.success) throw createError({ statusCode: 400, statusMessage: 'Check the action and required fields' })
   const { command, applicationDraft, ...payload } = input.data
+  if (command === 'payment_submit' && !payload.path) {
+    throw createError({ statusCode: 400, statusMessage: 'Upload the transaction receipt to submit payment' })
+  }
   if (command === 'offer_accept' && ctx.role !== 'customer') {
     throw createError({ statusCode: 403, statusMessage: 'Only the client can sign their offer letter' })
   }
