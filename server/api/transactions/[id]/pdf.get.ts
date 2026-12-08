@@ -48,10 +48,10 @@ export default defineEventHandler(async (event) => {
     const date = (value: string | null) => value
       ? new Date(value).toLocaleDateString('en-NG',{year:'numeric',month:'short',day:'numeric',timeZone:'Africa/Lagos'}) : null
     const company = data.issuer_name || 'Hall 7 Real Estate Company'
-    const logo = company === 'Hall 7 Real Estate Company'
-      ? await useStorage('assets:branding').getItemRaw<Uint8Array>('hall-7-logo.png') : undefined
+    const logo = await useStorage('assets:branding').getItemRaw<Uint8Array>('hall-7-logo.png')
     const pdf = await renderApplicationLetter({
       documentTitle:'OFFER LETTER', company, logo, project:data.project_name, reference:data.offer_reference,
+      showWatermark:true, showHeaderLogo:company === 'Hall 7 Real Estate Company',
       status:valid ? 'CURRENT' : 'INVALID',
       opening:[
         'Dear ' + data.customer_name + ',',

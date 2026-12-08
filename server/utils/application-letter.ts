@@ -6,7 +6,7 @@ type ApplicationLetter = {
   company: string; project: string; reference: string; status: string
   columns: [LetterSection[], LetterSection[]]
   logo?: Uint8Array | null; showHeaderLogo?: boolean; photo?: { bytes: Uint8Array; format: 'jpg' | 'png' }
-  documentTitle?: string; opening?: string[]; closing?: string[]; footer?: string
+  documentTitle?: string; opening?: string[]; closing?: string[]; footer?: string; showWatermark?: boolean
 }
 
 export async function renderApplicationLetter(letter: ApplicationLetter) {
@@ -55,7 +55,7 @@ export async function renderApplicationLetter(letter: ApplicationLetter) {
   const original = ['submitted','resubmitted','reviewed'].includes(letter.status)
   function addPage() {
     const page = pdf.addPage(paper)
-    if (original && logo) {
+    if ((letter.showWatermark ?? original) && logo) {
       const size = logo.scaleToFit(460,220)
       page.drawImage(logo,{ ...size,x:(paper[0]-size.width)/2,y:(paper[1]-size.height)/2,opacity:.10 })
     }
