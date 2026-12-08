@@ -15,8 +15,14 @@ const schema = z.discriminatedUnion('kind', [
 export default defineEventHandler(async (event) => {
   const input = schema.safeParse(await readBody(event))
   if (!input.success) throw createError({ statusCode: 400, statusMessage: 'Check the project and contact details' })
-  const ctx = await getStaffContext(event)
   const details = input.data
+  const fromPortal = getQuery(event).portal === 'inspection'
+  if (fromPortal && details.kind !== 'inspection') throw createError({ statusCode:400 })
+  const ctx = fromPortal ? await requireRole(event,'customer') : await getStaffContext(event)
+  if (ctx?.role === 'customer' && details.kind === 'inspection') {
+    const { error } = await (await getUserClient(event)).rpc('erp_link_customer')
+    if (error) throw createError({ statusCode:500,statusMessage:'Customer account could not be linked' })
+  }
   const client = adminClient(event)
   const { data, error } = await client.rpc('erp_public_interest', {
     kind: details.kind, project: details.project, contact_name: details.name, contact_phone: details.phone,

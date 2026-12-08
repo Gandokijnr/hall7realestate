@@ -9,7 +9,7 @@ export default defineEventHandler(async (event) => {
     client.from('customer_enquiries').select('id,status,contact_name,contact_phone,message,assigned_advisor_id,project_id,property_projects(name)', { count: 'exact' })
       .order('created_at', { ascending: false }).order('id').range(start, start + 19),
     client.from('inspection_bookings').select('id,status,full_name,phone,preferred_date,preferred_time,remarks,assigned_advisor_id,property_projects(name)', { count: 'exact' })
-      .order('preferred_date').order('id').range(start, start + 19),
+      .order('created_at', { ascending:false }).order('id').range(start, start + 19),
     ctx.role === 'hod' ? adminClient(event).from('department_members')
       .select('profile_id,profiles!department_members_profile_id_fkey(first_name,last_name,system_role,status)')
       .eq('supervisor_id', ctx.userId) : null,

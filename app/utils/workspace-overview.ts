@@ -73,7 +73,7 @@ export const workspaceOverview: Record<RoleKey, { description: string; items: Wo
     description: 'Open a purchase to follow its progress, respond to offers and manage payments.',
     items: [
       { label: 'View my inspections', detail: 'Check the status of your property inspections.', icon: 'calendar-days', to: '/portal/intake' },
-      { label: 'Book a property inspection', detail: 'Request a date to visit a property.', icon: 'calendar-plus', to: '/interest?type=inspection' },
+      { label: 'Book a property inspection', detail: 'Request a date to visit a property.', icon: 'calendar-plus', to: '/portal/inspection' },
     ],
   },
 }

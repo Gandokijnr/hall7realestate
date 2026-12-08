@@ -179,6 +179,11 @@ test('assigned inspections are independent of sale stage and customer-visible', 
     ['inspection',project,'Customer Example','08011112222','Inspection request',tomorrow,'13:30',ids.customer],
   )
   const id = result.rows[0]!.id
+  for (const role of ['ia','hod','director'] as const) {
+    expect((await execute(role,'SELECT status FROM inspection_bookings WHERE id=$1',[id])).rows).toEqual([{ status:'requested' }])
+    expect((await execute(role,"SELECT entity_id FROM notifications WHERE title='Inspection requested' AND entity_id=$1",[id])).rows)
+      .toEqual([{ entity_id:id }])
+  }
   await execute('ia','SELECT erp_manage_intake($1,$2,$3,$4)',[id,'inspection','confirmed',null])
   expect((await execute('coo','SELECT status FROM inspection_bookings WHERE id=$1',[id])).rows).toEqual([{ status:'confirmed' }])
   expect((await execute('admin_officer',"SELECT entity_id FROM notifications WHERE title='Inspection updated' AND entity_id=$1",[id])).rows)

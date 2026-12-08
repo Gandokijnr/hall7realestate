@@ -20,7 +20,7 @@ export function workspaceNavigation(role: RoleKey): MenuSection[] {
       ] },
       { label: 'Property services', items: [
         { label: 'Property enquiry', to: '/interest', icon: 'i-lucide-message-circle-question-mark' },
-        { label: 'Book an inspection', to: '/interest?type=inspection', icon: 'i-lucide-calendar-plus' },
+        { label: 'Book an inspection', to: '/portal/inspection', icon: 'i-lucide-calendar-plus' },
       ] },
     ]
   }

@@ -65,6 +65,7 @@ async function save(id: string, kind: string, status: string) {
   </section>
   <section class="panel stack">
     <h2>Inspections</h2>
+    <div v-if="auth.role === 'customer'"><NuxtLink class="button" to="/portal/inspection">Book an inspection</NuxtLink></div>
     <p v-if="data && !data.inspections.length">No inspections on this page.</p>
     <article v-for="row in data?.inspections" :key="row.id" class="panel stack">
       <h3>{{ row.full_name }}</h3>
