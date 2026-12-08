@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import sharp from 'sharp'
 import { z } from 'zod'
 
 const destinations = z.enum(['application-documents','payment-evidence','investment-documents','allocation-maps'])
@@ -25,15 +26,32 @@ export default defineEventHandler(async (event) => {
   const file = parts?.length === 1 ? parts[0] : undefined
   if (!file?.filename || file.data.length > limit) throw createError({ statusCode: 400, statusMessage: 'A file under 3 MB is required' })
   const prefix = file.data.subarray(0, 8).toString('hex')
-  const type = prefix.startsWith('255044462d') ? ['pdf','application/pdf'] :
-    prefix.startsWith('ffd8ff') ? ['jpg','image/jpeg'] :
-    prefix === '89504e470d0a1a0a' ? ['png','image/png'] : null
-  if (!type || file.type !== type[1] || (['investment-documents','allocation-maps'].includes(bucket.data) && type[0] !== 'pdf')) {
+  const contentType = prefix.startsWith('255044462d') ? 'application/pdf' :
+    prefix.startsWith('ffd8ff') ? 'image/jpeg' :
+    prefix === '89504e470d0a1a0a' ? 'image/png' :
+    prefix.startsWith('52494646') && file.data.toString('ascii',8,12) === 'WEBP' ? 'image/webp' : null
+  const isPdf = contentType === 'application/pdf'
+  if (bucket.data === 'payment-evidence' && isPdf) {
+    throw createError({ statusCode: 415, statusMessage: 'Upload the transaction receipt as a JPG, PNG or WebP image' })
+  }
+  if (!contentType || file.type !== contentType || (['investment-documents','allocation-maps'].includes(bucket.data) && !isPdf)) {
     throw createError({ statusCode: 415, statusMessage: 'Unsupported file format' })
   }
-  const path = [sale.id, ctx.userId, randomUUID() + '.' + type[0]].join('/')
-  const { error } = await adminClient(event).storage.from(bucket.data).upload(path, file.data, {
-    contentType: type[1], upsert: false,
+  let bytes = file.data
+  if (!isPdf) {
+    try {
+      const image = sharp(bytes,{ limitInputPixels: 40_000_000 })
+      if (((await image.metadata()).pages ?? 1) > 1) throw new Error('Animated image')
+      bytes = await image.rotate().resize(2560,2560,{ fit:'inside',withoutEnlargement:true })
+        .webp({ quality:85 }).toBuffer()
+    } catch {
+      throw createError({ statusCode: 415, statusMessage: 'Choose a valid, single-image JPG, PNG or WebP file' })
+    }
+  }
+  if (bytes.length > limit) throw createError({ statusCode: 413, statusMessage: 'Choose a smaller image or document' })
+  const path = [sale.id, ctx.userId, randomUUID() + (isPdf ? '.pdf' : '.webp')].join('/')
+  const { error } = await adminClient(event).storage.from(bucket.data).upload(path, bytes, {
+    contentType: isPdf ? 'application/pdf' : 'image/webp', upsert: false,
   })
   if (error) throw createError({ statusCode: 502, statusMessage: 'File storage is unavailable' })
   return { path }

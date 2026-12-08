@@ -378,11 +378,11 @@ test('an application submitted by the customer enables offer issuance and verifi
     kinRelationship:'Sibling',signature:'Customer Example',declaration:true }
   await expect(action('customer','application_submit',{ application })).rejects.toThrow('Attach a passport photograph')
   const kycPath = sale+'/'+ids.customer+'/kyc.pdf'
-  const passportPath = sale+'/'+ids.customer+'/passport.jpg'
+  const passportPath = sale+'/'+ids.customer+'/passport.webp'
   await db.query("INSERT INTO storage.objects VALUES('application-documents',$1),('application-documents',$2)",[kycPath,passportPath])
   await expect(execute('customer','SELECT erp_save_application_kyc($1,$2,$3)',[sale,'application_submit',{
     application,path:kycPath,passportPath:kycPath,kyc,
-  }])).rejects.toThrow('Choose a JPG or PNG passport photograph')
+  }])).rejects.toThrow('Choose a JPG, PNG or WebP passport photograph')
   await execute('customer','SELECT erp_save_application_kyc($1,$2,$3)',[sale,'application_submit',{
     application,passportPath,kyc,
   }])
@@ -403,13 +403,14 @@ test('an application submitted by the customer enables offer issuance and verifi
   await expect(action('ia','offer_record_signature',{ recordId:offer })).rejects.toThrow()
   const signedCopy = sale+'/'+ids.ia+'/signed.pdf'
   await db.query("INSERT INTO storage.objects VALUES('signed-offer-letters',$1)",[signedCopy])
-  await action('ia','offer_record_signature',{ recordId:offer,path:signedCopy })
+  await expect(action('ia','offer_record_signature',{ recordId:offer,path:signedCopy })).rejects.toThrow('Only the client')
+  await action('customer','offer_accept',{ recordId:offer,signerName:'Customer Example' })
   expect((await db.query('SELECT acceptance_method FROM offer_letters WHERE id=$1',[offer])).rows)
-    .toEqual([{ acceptance_method:'signed_copy' }])
-  const path = sale+'/'+ids.customer+'/evidence.pdf'
+    .toEqual([{ acceptance_method:'customer_portal' }])
+  const path = sale+'/'+ids.customer+'/evidence.webp'
   await db.query("INSERT INTO storage.objects VALUES('payment-evidence',$1)",[path])
-  await action('customer','payment_submit',{ path, amount:'30.00', reference:'REJECT-1', paymentType:'installment' })
-  const rejected = (await db.query<{ id:string }>("SELECT id FROM payments WHERE bank_transfer_reference='REJECT-1'")).rows[0]!.id
+  await action('customer','payment_submit',{ path, amount:'30.00', paymentType:'installment' })
+  const rejected = (await db.query<{ id:string }>('SELECT id FROM payments WHERE evidence_path=$1',[path])).rows[0]!.id
   await expect(action('ia','payment_reject',{ recordId:rejected,comment:'Wrong transfer reference' })).rejects.toThrow()
   await expect(action('finance_officer','payment_reject',{ recordId:rejected })).rejects.toThrow('Enter a reason')
   await action('finance_officer','payment_reject',{ recordId:rejected,comment:'Wrong transfer reference' })
@@ -419,7 +420,7 @@ test('an application submitted by the customer enables offer issuance and verifi
   expect((await db.query('SELECT id FROM payment_receipts WHERE payment_id=$1',[rejected])).rows).toHaveLength(0)
   expect((await db.query("SELECT user_id FROM notifications WHERE entity_id=$1 AND title='Payment evidence rejected'",[sale])).rows)
     .toEqual(expect.arrayContaining([{ user_id:ids.customer },{ user_id:ids.ia },{ user_id:ids.admin_officer }]))
-  await action('customer','payment_submit',{ path, amount:'40.00', reference:'BANK-1', paymentType:'installment' })
+  await action('customer','payment_submit',{ path, amount:'40.00', paymentType:'installment' })
   payment = (await db.query<{ id:string }>("SELECT id FROM payments WHERE transaction_id=$1 AND status='pending'",[sale])).rows[0]!.id
   await expect(action('ia','payment_verify',{ recordId:payment })).rejects.toThrow()
   await action('finance_officer','payment_verify',{ recordId:payment })
@@ -454,7 +455,7 @@ test('an application submitted by the customer enables offer issuance and verifi
   await stepAction('ia','record_standard_acceptance',{ comment:'Customer accepted the listed price.' })
   await stepAction('ia','application_open')
   const stepPassport = secondSale+'/'+ids.customer+'/passport.jpg'
-  const stepEvidence = secondSale+'/'+ids.customer+'/payment.pdf'
+  const stepEvidence = secondSale+'/'+ids.customer+'/payment.webp'
   await db.query("INSERT INTO storage.objects VALUES('application-documents',$1),('payment-evidence',$2)",[stepPassport,stepEvidence])
   await stepAction('customer','application_submit',{ application, passportPath:stepPassport })
   await stepAction('ia','offer_issue')
@@ -462,7 +463,7 @@ test('an application submitted by the customer enables offer issuance and verifi
     'SELECT id,issuer_name FROM offer_letters WHERE transaction_id=$1',[secondSale])).rows[0]!
   expect(stepOffer.issuer_name).toBe('Step 1 Projects Development Limited')
   await stepAction('customer','offer_accept',{ recordId:stepOffer.id, signerName:'Customer Example' })
-  await stepAction('customer','payment_submit',{ path:stepEvidence, amount:'100.00', reference:'STEP-1', paymentType:'full' })
+  await stepAction('customer','payment_submit',{ path:stepEvidence, amount:'100.00', paymentType:'full' })
   const stepPayment = (await db.query<{ id:string }>('SELECT id FROM payments WHERE transaction_id=$1',[secondSale])).rows[0]!
   await stepAction('finance_officer','payment_verify',{ recordId:stepPayment.id })
   await stepAction('admin_officer','client_file_open')
@@ -475,10 +476,10 @@ test('an application submitted by the customer enables offer issuance and verifi
       expect.objectContaining({ id:secondSale, company:'step_1' }),
     ]) },
   })
-  const installmentPath = sale+'/'+ids.customer+'/second-installment.pdf'
+  const installmentPath = sale+'/'+ids.customer+'/second-installment.webp'
   await db.query("INSERT INTO storage.objects VALUES('payment-evidence',$1)",[installmentPath])
-  await action('customer','payment_submit',{ path:installmentPath,amount:'5.00',reference:'BANK-2',paymentType:'installment' })
-  const secondPayment = (await db.query<{ id:string }>("SELECT id FROM payments WHERE bank_transfer_reference='BANK-2'")).rows[0]!
+  await action('customer','payment_submit',{ path:installmentPath,amount:'5.00',paymentType:'installment' })
+  const secondPayment = (await db.query<{ id:string }>('SELECT id FROM payments WHERE evidence_path=$1',[installmentPath])).rows[0]!
   await action('finance_officer','payment_verify',{ recordId:secondPayment.id })
   expect((await db.query('SELECT r.amount FROM payment_receipts r JOIN payments p ON p.id=r.payment_id WHERE p.transaction_id=$1 ORDER BY r.amount',[sale])).rows)
     .toEqual([{ amount:'5.00' },{ amount:'40.00' }])

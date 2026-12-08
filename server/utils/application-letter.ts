@@ -5,7 +5,7 @@ export type LetterSection = { title: string; fields: Field[] }
 type ApplicationLetter = {
   company: string; project: string; reference: string; status: string
   columns: [LetterSection[], LetterSection[]]
-  logo?: Uint8Array | null; showHeaderLogo?: boolean; photo?: { bytes: Uint8Array; format: 'jpg' | 'png' }
+  logo?: Uint8Array | null; showHeaderLogo?: boolean; photo?: { bytes: Uint8Array; format: 'jpg' | 'png' | 'webp' }
   documentTitle?: string; opening?: string[]; closing?: string[]; footer?: string; showWatermark?: boolean
 }
 
@@ -21,7 +21,9 @@ export async function renderApplicationLetter(letter: ApplicationLetter) {
   let photo: PDFImage | undefined
   if (letter.photo) {
     try {
-      photo = await (letter.photo.format === 'jpg' ? pdf.embedJpg(letter.photo.bytes) : pdf.embedPng(letter.photo.bytes))
+      const { bytes, format } = letter.photo
+      const png = format === 'webp' ? await (await import('sharp')).default(bytes,{ limitInputPixels:40_000_000 }).png().toBuffer() : bytes
+      photo = await (format === 'jpg' ? pdf.embedJpg(bytes) : pdf.embedPng(png))
     } catch { /* Older or unreadable uploads leave the photograph space available. */ }
   }
   const paper: [number,number] = [595,842]

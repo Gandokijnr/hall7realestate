@@ -110,11 +110,12 @@ export default defineEventHandler(async (event) => {
     const data = application.data
     if (!data || !project.data) throw createError({ statusCode:404,statusMessage:'Application or project not found' })
     const kyc = (data.kyc_details ?? {}) as ApplicationKyc
-    const photoFormat = /\.(jpg|png)$/i.exec(data.passport_path ?? '')?.[1]?.toLowerCase()
+    const photoFormat = /\.(jpg|png|webp)$/i.exec(data.passport_path ?? '')?.[1]?.toLowerCase()
     const photoFile = data.passport_path && photoFormat
       ? await admin.storage.from('application-documents').download(data.passport_path) : undefined
-    const photo = photoFile?.data && (photoFormat === 'jpg' || photoFormat === 'png')
-      ? { bytes:new Uint8Array(await photoFile.data.arrayBuffer()),format:photoFormat } as const : undefined
+    const photoBytes = photoFile?.data ? Buffer.from(await photoFile.data.arrayBuffer()) : undefined
+    const photo = photoBytes && (photoFormat === 'jpg' || photoFormat === 'png' || photoFormat === 'webp')
+      ? { bytes:photoBytes,format:photoFormat } as const : undefined
     const receipts = payment.data?.payment_receipts
     const receiptNumber = (Array.isArray(receipts) ? receipts[0] : receipts)?.receipt_number
     const subsidiary = project.data?.company_code === 'step_1'

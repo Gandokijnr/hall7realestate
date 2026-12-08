@@ -180,8 +180,8 @@ async function submitAction(action: typeof selected.value, clientAgreed = false)
   busy.value = true
   message.value = ''
   try {
-    if (passport.value && !['image/jpeg','image/png'].includes(passport.value.type)) {
-      throw new Error('Choose a JPG or PNG passport photograph.')
+    if (passport.value && !['image/jpeg','image/png','image/webp'].includes(passport.value.type)) {
+      throw new Error('Choose a JPG, PNG or WebP passport photograph.')
     }
     const [path,passportPath] = await Promise.all([
       action.bucket && attaching.value ? uploadAttachment(attaching.value,action.bucket) : undefined,
@@ -505,8 +505,8 @@ function label(value: string) {
               <label>{{ selected.command === 'kyc_record' ? 'Client name on the signed KYC' : 'Signature (full name)' }}
                 <input v-model="form.signature" required maxlength="150"></label>
             </div>
-            <label :class="passportUpload">Passport photograph (JPG or PNG, up to 3 MB)
-              <input :key="selection + '-passport'" type="file" accept="image/png,image/jpeg"
+            <label :class="passportUpload">Passport photograph (JPG, PNG or WebP, up to 3 MB)
+              <input :key="selection + '-passport'" type="file" accept="image/png,image/jpeg,image/webp"
                 :required="!data.application?.hasPassport" @change="pickPassport">
             </label>
             <label class="grid cursor-pointer grid-cols-[1.15rem_minmax(0,1fr)] items-start gap-3 rounded-lg border border-line bg-paper p-4">
@@ -516,8 +516,8 @@ function label(value: string) {
               </span>
             </label>
           </template>
-          <label v-if="selected.bucket">{{ selected.command === 'payment_submit' ? 'Transaction receipt (JPG, PNG or PDF, up to 3 MB)' : 'Attachment (up to 3 MB)' }}
-            <input :key="selection" type="file" :accept="['investment-documents','allocation-maps'].includes(selected.bucket) ? 'application/pdf' : 'application/pdf,image/png,image/jpeg'"
+          <label v-if="selected.bucket">{{ selected.command === 'payment_submit' ? 'Transaction receipt image (JPG, PNG or WebP, up to 3 MB)' : 'Attachment (up to 3 MB)' }}
+            <input :key="selection" type="file" :accept="selected.bucket === 'payment-evidence' ? 'image/png,image/jpeg,image/webp' : ['investment-documents','allocation-maps'].includes(selected.bucket) ? 'application/pdf' : 'application/pdf,image/png,image/jpeg,image/webp'"
               required @change="pickFile">
           </label>
           <div><button :class="primaryButton" :disabled="busy">{{ selected.label }}</button></div>
@@ -546,8 +546,8 @@ function label(value: string) {
           <PaymentPlanSelect v-model="form.arrangement" :saved-plan="data.application?.payment_arrangement ?? data.prospect?.payment_arrangement" />
         </div>
         <ApplicationKycFields v-model="form.kyc" />
-        <label :class="passportUpload">Passport photograph (JPG or PNG, up to 3 MB)
-          <input type="file" accept="image/png,image/jpeg" @change="pickPassport">
+        <label :class="passportUpload">Passport photograph (JPG, PNG or WebP, up to 3 MB)
+          <input type="file" accept="image/png,image/jpeg,image/webp" @change="pickPassport">
           <small v-if="data.application?.hasPassport">A photograph is already saved.</small>
         </label>
         <div class="flex flex-wrap items-center gap-4">
