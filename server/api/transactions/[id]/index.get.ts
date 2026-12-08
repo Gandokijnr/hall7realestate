@@ -1,22 +1,8 @@
 import type { Database } from '~/types/database.generated'
+import { readWithOptionalColumns } from '../../../utils/read-with-optional-columns'
 
 type ApplicationRow = Database['public']['Tables']['application_forms']['Row']
 type OfferRow = Database['public']['Tables']['offer_letters']['Row']
-
-async function readWithOptionalColumns<T extends { error: { code:string; message:string } | null }>(
-  table: string, fields: string, optional: string[], read: (columns: string) => PromiseLike<T>,
-) {
-  let remaining = optional
-  while (true) {
-    const result = await read([fields, ...remaining].join(','))
-    const error = result.error
-    if (!error || !['42703','PGRST204'].includes(error.code)) return result
-    const missing = remaining.find(column => error.message.includes(column))
-    if (!missing) return result
-    console.warn('[transaction details] optional column unavailable', { table,column:missing,code:error.code })
-    remaining = remaining.filter(column => column !== missing)
-  }
-}
 
 export default defineEventHandler(async (event) => {
   const { ctx, sale, client } = await requireSale(event)

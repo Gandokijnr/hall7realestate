@@ -2,7 +2,14 @@ import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
 import { companyName } from '~~/shared/branding'
 import type { ApplicationKyc } from '~~/shared/application-kyc'
 import { renderApplicationLetter } from '../../../utils/application-letter'
+import { readWithOptionalColumns } from '../../../utils/read-with-optional-columns'
+import type { Database } from '~/types/database.generated'
 import { z } from 'zod'
+
+type OfferRow = Database['public']['Tables']['offer_letters']['Row']
+type OfferPreview = Omit<OfferRow, 'issuer_name' | 'signer_name' | 'payment_account'>
+  & Partial<Pick<OfferRow, 'issuer_name' | 'signer_name'>>
+  & { payment_account: { bank_name?: string; account_name?: string; account_number?: string } | null }
 
 const inputSchema = z.object({ kind: z.enum(['application','offer','agreement','receipt','allocation_map']), recordId: z.uuid() })
 
@@ -23,9 +30,16 @@ export default defineEventHandler(async (event) => {
   }
   let lines: [string, unknown][] = []
   if (kind === 'offer') {
-    const { data } = await admin.from('offer_letters')
-      .select('offer_reference,version,customer_name,customer_address,project_name,interested_unit,area_sqm,agreed_price,payment_arrangement,terms,issued_at,property_location,property_type,unit_count,payment_account,issuer_name,status,signer_name,customer_acknowledged_at,acceptance_method')
-      .eq('id',recordId).eq('transaction_id',sale.id).not('issued_at','is',null).maybeSingle()
+    const { data, error } = await readWithOptionalColumns('offer_letters',
+      'offer_reference,version,customer_name,customer_address,project_name,interested_unit,area_sqm,agreed_price,payment_arrangement,terms,issued_at,property_location,property_type,unit_count,payment_account,status,customer_acknowledged_at,acceptance_method',
+      ['issuer_name','signer_name'],
+      columns => admin.from('offer_letters').select(columns)
+        .eq('id',recordId).eq('transaction_id',sale.id).not('issued_at','is',null).maybeSingle()
+        .overrideTypes<OfferPreview, { merge:false }>())
+    if (error) {
+      console.error('[offer preview] query failed', { code:error.code })
+      throw createError({ statusCode:500,statusMessage:'Offer letter could not be loaded' })
+    }
     if (!data) throw createError({ statusCode:404,statusMessage:'Offer letter not found' })
     const { data: newerOffer, error: versionError } = await admin.from('offer_letters').select('id')
       .eq('transaction_id',sale.id).gt('version',data.version).not('issued_at','is',null).limit(1).maybeSingle()
@@ -67,7 +81,7 @@ export default defineEventHandler(async (event) => {
         ],
       ],
       closing:[
-        data.terms,
+        data.terms ?? '',
         valid ? 'To accept, sign this offer in your Hall 7 client portal. Then follow the payment instructions for the accepted offer and upload your payment evidence in the portal.'
           : 'This offer is retained for your records.',
       ],
