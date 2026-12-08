@@ -160,7 +160,7 @@ INSERT INTO roles (id, key, name, department_id, rank, is_default) VALUES
   ('00000000-0000-0000-0000-000000000001', 'super_admin', 'Super Admin', (SELECT id FROM departments WHERE code='MGMT'), 100, false),
   ('00000000-0000-0000-0000-000000000002', 'director', 'Director', (SELECT id FROM departments WHERE code='MGMT'), 90, false),
   ('00000000-0000-0000-0000-000000000003', 'coo', 'Chief Operating Officer', (SELECT id FROM departments WHERE code='MGMT'), 80, false),
-  ('00000000-0000-0000-0000-000000000004', 'hod', 'Head of Marketing and Sales', (SELECT id FROM departments WHERE code='MS'), 70, false),
+  ('00000000-0000-0000-0000-000000000004', 'hod', 'Head of Department', (SELECT id FROM departments WHERE code='MS'), 70, false),
   ('00000000-0000-0000-0000-000000000005', 'ia', 'Investment Advisor', (SELECT id FROM departments WHERE code='MS'), 50, false),
   ('00000000-0000-0000-0000-000000000006', 'admin_officer', 'Administrative Officer', (SELECT id FROM departments WHERE code='ADMIN'), 40, false),
   ('00000000-0000-0000-0000-000000000007', 'finance_officer', 'Finance Officer', (SELECT id FROM departments WHERE code='FIN'), 40, false),

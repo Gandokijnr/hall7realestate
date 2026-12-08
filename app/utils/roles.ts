@@ -31,7 +31,7 @@ export function roleLabel(role: RoleKey): string {
     super_admin: 'Super Admin',
     director: 'Director',
     coo: 'Chief Operating Officer',
-    hod: 'Head of Marketing & Sales',
+    hod: 'Head of Department',
     ia: 'Investment Advisor',
     admin_officer: 'Administrative Officer',
     finance_officer: 'Finance Officer',

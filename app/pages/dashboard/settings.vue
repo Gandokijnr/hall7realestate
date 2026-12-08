@@ -110,7 +110,7 @@ async function saveCompanyBank() {
         <option v-for="user in investmentAdvisors" :key="user.id" :value="user.id">{{ user.first_name }} {{ user.last_name }}</option>
       </select>
     </label>
-    <label>Head of Marketing and Sales
+    <label>Head of Department (HOD)
       <select v-model="supervisor.manager" required>
         <option disabled value="">Choose an HOD</option>
         <option v-for="user in supervisors" :key="user.id" :value="user.id">{{ user.first_name }} {{ user.last_name }}</option>

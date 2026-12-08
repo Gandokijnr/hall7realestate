@@ -63,7 +63,7 @@ const activityLabels: Record<string, string> = {
   allocation_map_recorded: 'Administration saved the property allocation map',
   submitted: 'Price proposal submitted',
   resubmitted: 'Revised price proposal submitted',
-  hod_forwarded: 'Head of Marketing & Sales forwarded the proposal',
+  hod_forwarded: 'Head of Department forwarded the proposal',
   director_approved: 'Director approved the negotiated price',
   director_rejected: 'Director rejected the price proposal',
   counteroffer_proposed: 'Counteroffer sent to the customer',
