@@ -493,6 +493,15 @@ test('an application submitted by the customer enables offer issuance and verifi
   expect((await db.query('SELECT version,plot,street FROM property_allocation_maps WHERE transaction_id=$1 ORDER BY version',[sale])).rows)
     .toEqual([{ version:1,plot:'Plot 20',street:'Cedar Street' },{ version:2,plot:'Plot 20',street:'Cedar Avenue' }])
   await expect(execute('other','SELECT file_path FROM property_allocation_maps')).rejects.toThrow()
+  const visibleMaps = 'SELECT transaction_id FROM erp_client_allocation_map_transactions($1::uuid[])'
+  expect((await execute('customer',visibleMaps,[[sale,secondSale]])).rows).toEqual([{ transaction_id:sale }])
+  expect((await execute('other',visibleMaps,[[sale,secondSale]])).rows).toHaveLength(0)
+  expect((await execute('ia',visibleMaps,[[sale]])).rows).toHaveLength(0)
+  expect((await execute('customer',"SELECT title,link FROM notifications WHERE entity_id=$1 AND title LIKE 'Your allocation map%' ORDER BY title",[sale])).rows)
+    .toEqual([
+      { title:'Your allocation map is ready',link:'/transactions/'+sale+'#client-project-map' },
+      { title:'Your allocation map was updated',link:'/transactions/'+sale+'#client-project-map' },
+    ])
 })
 
 test('both departmental signatures are required and Management can track handover and ownership transfer', async () => {

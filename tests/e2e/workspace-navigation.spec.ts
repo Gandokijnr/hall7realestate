@@ -66,6 +66,35 @@ test('the customer sidebar shows property services', async ({ page,baseURL }) =>
   await expect(sidebar.getByRole('link',{ name:'Internal memos' })).toHaveCount(0)
 })
 
+test('a client can find and preview their allocation map from My properties', async ({ page,baseURL,request }) => {
+  const token = await signInFixture(page,baseURL!,'customer')
+  const id = '00000000-0000-4000-8000-000000000111'
+  const mapId = '00000000-0000-4000-8000-000000000180'
+  await page.route('**/api/transactions/' + id, route => route.fulfill({ json:{
+    sale:{ id, reference_number:'TRX-2026-01', stage:'client_account', standard_price:100000, final_price:100000 },
+    allocationMap:{ id:mapId,plot:'Plot 20',street:'Cedar Avenue',version:2 },
+    payments:[], documents:[], history:[], activity:[], verified:40000, balance:60000,
+  } }))
+  await page.goto('/portal')
+  await expect(page.getByRole('row',{ name:/TRX-2026-02/ }).getByRole('link',{ name:'View allocation map' })).toHaveCount(0)
+  await page.getByRole('row',{ name:/TRX-2026-01/ }).getByRole('link',{ name:'View allocation map' }).click()
+  await expect(page).toHaveURL(/#client-project-map$/)
+  const map = page.getByRole('region',{ name:'Allocation map' })
+  await expect(map.getByText(/Plot 20.*Cedar Avenue/)).toBeVisible()
+  await expect(map.getByRole('button',{ name:'Download allocation map' })).toBeVisible()
+  const pdfResponse = page.waitForResponse(response => new URL(response.url()).searchParams.get('recordId') === mapId)
+  await map.getByRole('button',{ name:'Preview allocation map' }).click()
+  expect((await pdfResponse).headers()['content-type']).toContain('application/pdf')
+  const preview = page.getByRole('dialog',{ name:'Allocation map preview' })
+  await expect(preview).toBeVisible()
+  await expect(preview.locator('iframe')).toHaveAttribute('src',/^blob:/)
+  const unrelated = await request.get('/api/transactions/00000000-0000-4000-8000-000000000112/pdf', {
+    headers:{ Authorization:'Bearer ' + token },
+    params:{ kind:'allocation_map',recordId:mapId },
+  })
+  expect(unrelated.status()).toBe(404)
+})
+
 test('each department has shortcuts for its work and shortcuts open the matching records', async ({ page,baseURL }) => {
   const workspaces = [
     ['ia','marketing-sales','Register a prospect'],

@@ -1,5 +1,14 @@
 import { z } from 'zod'
 import { saleStages } from '~~/shared/sale-stages'
+import type { Database } from '~/types/database.generated'
+
+type WorkspaceSale = Pick<Database['public']['Tables']['property_transactions']['Row'],
+  'id' | 'reference_number' | 'stage' | 'standard_price' | 'final_price' | 'payment_status' | 'concession_status' | 'created_at'>
+  & {
+    property_projects: { name:string; location:string } | null
+    approved_amount?: number | null
+    customers?: { full_name:string } | null
+  }
 
 const query = z.object({
   page: z.coerce.number().int().min(1).max(10000).default(1),
@@ -31,7 +40,8 @@ export default defineEventHandler(async (event) => {
     .eq('user_id',ctx.userId).eq('is_read',false)
   if (ctx.role === 'customer') unreadQuery = unreadQuery.or('entity.is.null,entity.neq.internal_memo')
   const [transactions, notifications, counts, metrics, unread] = await Promise.all([
-    sales.order('created_at', { ascending: false }).order('id').range((page - 1) * 20, page * 20 - 1),
+    sales.order('created_at', { ascending: false }).order('id').range((page - 1) * 20, page * 20 - 1)
+      .overrideTypes<WorkspaceSale[], { merge:false }>(),
     client.rpc('erp_workspace_notifications'),
     client.rpc('erp_workspace_counts'),
     ctx.role === 'customer' ? null : client.rpc('erp_operational_metrics'),
@@ -44,6 +54,12 @@ export default defineEventHandler(async (event) => {
   if (transactions.error || latestNotifications.error || counts.error || metrics?.error) {
     throw createError({ statusCode: 500, statusMessage: 'Workspace could not be loaded' })
   }
+  const salesData = transactions.data ?? []
+  const maps = ctx.role === 'customer' && salesData.length
+    ? await client.rpc('erp_client_allocation_map_transactions', { transaction_ids:salesData.map(sale => sale.id) })
+    : null
+  if (maps?.error) throw createError({ statusCode:500, statusMessage:'Allocation map availability could not be loaded' })
+  const salesWithMaps = new Set<string>((maps?.data ?? []).map((map: { transaction_id:string }) => map.transaction_id))
   // The notifications RPC can also create missed prospect alerts during this request.
   const recentNotifications: {
     id:string; title:string; body:string | null; link:string | null; is_read:boolean; created_at:string
@@ -53,6 +69,8 @@ export default defineEventHandler(async (event) => {
   const unreadNotifications = [...unreadById.values()]
     .sort((left,right) => Date.parse(right.created_at) - Date.parse(left.created_at) || right.id.localeCompare(left.id))
     .slice(0,8)
-  return { transactions: transactions.data, total: transactions.count ?? 0, notifications: recentNotifications,
+  return { transactions: ctx.role === 'customer'
+    ? salesData.map(sale => ({ ...sale,hasAllocationMap:salesWithMaps.has(sale.id) }))
+    : salesData, total: transactions.count ?? 0, notifications: recentNotifications,
     unreadNotifications, counts: counts.data, metrics: metrics?.data }
 })

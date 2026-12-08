@@ -22,6 +22,7 @@ type Sale = {
   id: string; reference_number: string; stage: Stage; standard_price: number
   final_price: number | null; payment_status: string; created_at: string; concession_status: string | null
   approved_amount?: number | null
+  hasAllocationMap?: boolean
   customers?: { full_name: string } | null
   property_projects: { name: string; location: string } | null
 }
@@ -90,6 +91,7 @@ const recentNotifications = computed(() => {
 function notificationAction(item: WorkspaceNotification) {
   const link = item.link
   if (auth.isStaff && link?.startsWith('/dashboard/memos?thread=')) return 'Open memo'
+  if (link?.startsWith('/transactions/') && link.endsWith('#client-project-map')) return 'View allocation map'
   if (link?.startsWith('/transactions/')) return item.title === 'New prospect registered' ? 'Open prospect' : 'Open transaction'
   if (link === '/dashboard/intake' || link === '/portal/intake') return 'Open record'
 }
@@ -239,9 +241,12 @@ function filter() {
     <div v-else-if="pipeline" class="grid grid-cols-[repeat(auto-fit,minmax(min(16rem,100%),1fr))] gap-4">
       <article v-for="group in pipelineStages" :key="group.key" class="grid gap-3 rounded-xl border border-[#dce7e0] bg-white p-5">
         <h3>{{ group.name }}</h3>
-        <NuxtLink v-for="sale in group.sales" :key="sale.id" :to="'/transactions/' + sale.id">
-          {{ sale.reference_number }} · {{ finance ? sale.customers?.full_name || sale.property_projects?.name : sale.property_projects?.name }}
-        </NuxtLink>
+        <div v-for="sale in group.sales" :key="sale.id" class="grid gap-1">
+          <NuxtLink :to="'/transactions/' + sale.id">
+            {{ sale.reference_number }} · {{ finance ? sale.customers?.full_name || sale.property_projects?.name : sale.property_projects?.name }}
+          </NuxtLink>
+          <NuxtLink v-if="sale.hasAllocationMap" :to="'/transactions/' + sale.id + '#client-project-map'" class="text-sm font-semibold underline">View allocation map</NuxtLink>
+        </div>
       </article>
     </div>
     <div v-else class="overflow-x-auto">
@@ -253,7 +258,10 @@ function filter() {
           <tr v-for="sale in data.transactions" :key="sale.id"
             class="@max-[40rem]:mb-2 @max-[40rem]:grid @max-[40rem]:grid-cols-[minmax(0,1fr)_auto] @max-[40rem]:gap-x-3 @max-[40rem]:gap-y-1 @max-[40rem]:rounded-lg @max-[40rem]:border @max-[40rem]:border-[#dce7e0] @max-[40rem]:p-3
               @max-[40rem]:[&>td]:block @max-[40rem]:[&>td]:border-0! @max-[40rem]:[&>td]:p-0!">
-            <td class="wrap-anywhere [&>a]:font-bold [&>a]:underline [&>a]:underline-offset-3 @max-[40rem]:text-sm"><NuxtLink :to="'/transactions/' + sale.id">{{ sale.reference_number }}</NuxtLink></td>
+            <td class="wrap-anywhere [&>a]:font-bold [&>a]:underline [&>a]:underline-offset-3 @max-[40rem]:text-sm">
+              <NuxtLink :to="'/transactions/' + sale.id">{{ sale.reference_number }}</NuxtLink>
+              <NuxtLink v-if="sale.hasAllocationMap" :to="'/transactions/' + sale.id + '#client-project-map'" class="mt-1 block text-sm">View allocation map</NuxtLink>
+            </td>
             <td v-if="finance" class="wrap-anywhere @max-[40rem]:col-span-full @max-[40rem]:font-semibold">{{ sale.customers?.full_name || '—' }}</td>
             <td class="wrap-anywhere @max-[40rem]:col-span-full @max-[40rem]:row-start-1 @max-[40rem]:font-bold">{{ sale.property_projects?.name }}</td>
             <td><span class="inline-block rounded-lg bg-[#ebf4ef] px-2 py-1 text-xs font-semibold whitespace-nowrap text-[#295644]">{{ stages[sale.stage] }}</span></td>

@@ -12,10 +12,8 @@ export default defineEventHandler(async (event) => {
   let path: string | null | undefined
   let bucket: string
   if (kind === 'allocation_map') {
-    const { data, error } = await admin.from('property_allocation_maps').select('id,file_path')
-      .eq('transaction_id',sale.id).order('version',{ ascending:false }).limit(1).maybeSingle()
-    if (error) throw createError({ statusCode:500,statusMessage:'Allocation map could not be loaded' })
-    if (data?.id === recordId) path = data.file_path
+    const map = await requireCurrentAllocationMap(event,sale.id,recordId)
+    path = map.file_path
     bucket = 'allocation-maps'
   } else if (kind === 'investment') {
     let files = admin.from('investment_documents').select('file_path').eq('id', recordId).eq('transaction_id', sale.id)

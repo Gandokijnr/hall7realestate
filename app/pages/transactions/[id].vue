@@ -249,7 +249,12 @@ const applicationPreview = ref<HTMLDialogElement>()
 const applicationPreviewUrl = ref('')
 const previewLoading = ref(false)
 const previewError = ref('')
-const previewKind = ref<'application' | 'offer'>('application')
+const previewTitles = { application:'Saved application preview', offer:'Offer letter preview', allocation_map:'Allocation map preview' }
+const previewKind = ref<keyof typeof previewTitles>('application')
+const allocationMapSection = ref<HTMLElement>()
+watch([allocationMapSection, () => route.hash], ([section, hash]) => {
+  if (section && hash === '#client-project-map') section.scrollIntoView({ block:'start' })
+}, { flush:'post' })
 
 async function pdfFile(kind: string, recordId: string) {
   const { data } = await client.auth.getSession()
@@ -266,7 +271,7 @@ function releaseApplicationPreview() {
 }
 onBeforeUnmount(releaseApplicationPreview)
 
-async function previewDocument(kind: 'application' | 'offer', recordId: string) {
+async function previewDocument(kind: keyof typeof previewTitles, recordId: string) {
   if (previewLoading.value) return
   previewLoading.value = true
   previewKind.value = kind
@@ -595,17 +600,20 @@ function label(value: string) {
     </section>
 
     <p v-if="previewError" role="alert">{{ previewError }}</p>
-    <section v-if="data.allocationMap" id="client-project-map" :class="panel" class="scroll-mt-20">
-      <h2>Project map</h2>
+    <section v-if="data.allocationMap" id="client-project-map" ref="allocationMapSection" :class="panel" class="scroll-mt-20" aria-labelledby="allocation-map-heading">
+      <h2 id="allocation-map-heading">Allocation map</h2>
       <p>{{ data.sale.property_projects?.name }} · {{ data.allocationMap.plot }} · {{ data.allocationMap.street }}</p>
-      <div><button :class="primaryButton" type="button" @click="download('allocation_map',data.allocationMap.id)">Download allocation map</button></div>
+      <div class="flex flex-wrap items-center gap-4">
+        <button :class="primaryButton" type="button" :disabled="previewLoading" @click="previewDocument('allocation_map',data.allocationMap.id)">Preview allocation map</button>
+        <button type="button" class="font-semibold text-brand underline" @click="download('allocation_map',data.allocationMap.id)">Download allocation map</button>
+      </div>
     </section>
     <dialog ref="applicationPreview" class="fixed inset-0 m-auto max-h-[95dvh] w-[min(68rem,96vw)] max-w-none rounded-xl border border-line bg-white p-4 text-ink backdrop:bg-black/60" aria-labelledby="application-preview-title" @close="releaseApplicationPreview">
       <div class="mb-3 flex flex-wrap items-center justify-between gap-4">
-        <h2 id="application-preview-title">{{ previewKind === 'offer' ? 'Offer letter preview' : 'Saved application preview' }}</h2>
+        <h2 id="application-preview-title">{{ previewTitles[previewKind] }}</h2>
         <button :class="primaryButton" type="button" autofocus @click="applicationPreview?.close()">Close preview</button>
       </div>
-      <iframe class="block h-[72dvh] w-full border border-line" v-if="applicationPreviewUrl" :src="applicationPreviewUrl" :title="previewKind === 'offer' ? 'Offer letter PDF' : 'Saved property application PDF'"></iframe>
+      <iframe class="block h-[72dvh] w-full border border-line" v-if="applicationPreviewUrl" :src="applicationPreviewUrl" :title="previewTitles[previewKind] + ' PDF'"></iframe>
     </dialog>
 
     <section v-if="data.payments.length" id="client-payments" :class="panel" class="scroll-mt-20">

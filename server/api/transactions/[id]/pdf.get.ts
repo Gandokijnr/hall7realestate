@@ -4,7 +4,7 @@ import type { ApplicationKyc } from '~~/shared/application-kyc'
 import { renderApplicationLetter } from '../../../utils/application-letter'
 import { z } from 'zod'
 
-const inputSchema = z.object({ kind: z.enum(['application','offer','agreement','receipt']), recordId: z.uuid() })
+const inputSchema = z.object({ kind: z.enum(['application','offer','agreement','receipt','allocation_map']), recordId: z.uuid() })
 
 export default defineEventHandler(async (event) => {
   const { sale, ctx } = await requireSale(event)
@@ -12,6 +12,15 @@ export default defineEventHandler(async (event) => {
   if (!input.success) throw createError({ statusCode: 400, statusMessage: 'Invalid document request' })
   const { kind, recordId } = input.data
   const admin = adminClient(event)
+  if (kind === 'allocation_map') {
+    const map = await requireCurrentAllocationMap(event,sale.id,recordId)
+    const { data, error } = await admin.storage.from('allocation-maps').download(map.file_path)
+    if (error || !data) throw createError({ statusCode:502,statusMessage:'Allocation map storage is unavailable' })
+    await audit(event,'allocation_map_previewed','transaction_document',recordId,ctx,null,{ transactionId:sale.id })
+    setHeader(event,'Content-Type','application/pdf')
+    setHeader(event,'Content-Disposition','inline; filename="allocation-map.pdf"')
+    return Buffer.from(await data.arrayBuffer())
+  }
   let lines: [string, unknown][] = []
   if (kind === 'offer') {
     const { data } = await admin.from('offer_letters')

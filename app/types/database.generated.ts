@@ -1462,6 +1462,7 @@ export type Database = {
       erp_assign_role: { Args: { target_user: string; role_key: string }; Returns: undefined }
       erp_assign_unassigned_marketing_advisors: { Args: Record<never, never>; Returns: undefined }
       erp_can_read_sale: { Args: { advisor: string; customer: string; stage: string }; Returns: boolean }
+      erp_client_allocation_map_transactions: { Args: { transaction_ids: (string)[] }; Returns: { transaction_id: string }[] }
       erp_client_folder: { Args: { client_number: string }; Returns: Json }
       erp_concession: { Args: { target: string; command: string; payload: Json }; Returns: string }
       erp_has_permission: { Args: { permission_key: string }; Returns: boolean }

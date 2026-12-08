@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import { PDFDocument } from 'pdf-lib'
 
 const users = {
   '00000000-0000-4000-8000-000000000101': {
@@ -36,6 +37,11 @@ const sales = [
   { id:'00000000-0000-4000-8000-000000000112',reference_number:'TRX-2026-02',stage:'concession',final_price:null,
     standard_price:120000000,payment_status:'pending',created_at:timestamp,property_projects:{ name:'Step 1',location:'Ibadan' } },
 ]
+const mapId = '00000000-0000-4000-8000-000000000180'
+const mapPath = sales[0].id + '/allocation.pdf'
+const mapPdf = await PDFDocument.create()
+mapPdf.addPage().drawText('Allocation map - Plot 20, Cedar Avenue')
+const mapBytes = Buffer.from(await mapPdf.save())
 
 createServer(async (request,response) => {
   const url = new URL(request.url,'http://127.0.0.1')
@@ -56,6 +62,15 @@ createServer(async (request,response) => {
   if (url.pathname === '/rest/v1/property_projects' && request.method === 'GET') return response.end('[]')
   if (url.pathname === '/rest/v1/audit_logs' && request.headers.apikey === 'local-testing-service-key') {
     return response.writeHead(201).end()
+  }
+  if (request.headers.apikey === 'local-testing-service-key') {
+    if (url.pathname === '/rest/v1/property_allocation_maps') {
+      return response.end(JSON.stringify(url.searchParams.get('transaction_id') === 'eq.' + sales[0].id
+        ? [{ id:mapId,file_path:mapPath }] : []))
+    }
+    if (url.pathname === '/storage/v1/object/allocation-maps/' + mapPath) {
+      return response.writeHead(200,{ 'content-type':'application/pdf' }).end(mapBytes)
+    }
   }
   let id
   try {
@@ -82,6 +97,8 @@ createServer(async (request,response) => {
     return response.end(JSON.stringify([{ id,email,status:'active',phone:null,...profile }]))
   }
   if (url.pathname === '/rest/v1/property_transactions') {
+    const record = url.searchParams.get('id')
+    if (record) return response.end(JSON.stringify(sales.filter(sale => record === 'eq.' + sale.id)))
     if (profile.system_role === 'finance_officer' && url.searchParams.get('select')?.includes('customers(full_name)')) {
       const financeSales = [
         { ...sales[0], customers:{ full_name:'Tobi Lawal' }, approved_amount:85000000 },
@@ -107,6 +124,10 @@ createServer(async (request,response) => {
       is_read:false,created_at:'2026-12-05T12:00:00Z' }]))
   }
   if (url.pathname === '/rest/v1/rpc/erp_link_customer') return response.end('null')
+  if (url.pathname === '/rest/v1/rpc/erp_client_allocation_map_transactions' && profile.system_role === 'customer') {
+    const { transaction_ids } = JSON.parse(Buffer.concat(await Array.fromAsync(request)).toString())
+    return response.end(JSON.stringify(transaction_ids.includes(sales[0].id) ? [{ transaction_id:sales[0].id }] : []))
+  }
   if (url.pathname === '/rest/v1/rpc/erp_client_folder' && profile.system_role === 'admin_officer') {
     const { client_number } = JSON.parse(Buffer.concat(await Array.fromAsync(request)).toString())
     return response.end(JSON.stringify(client_number === 'H7-00000000001' ? {
