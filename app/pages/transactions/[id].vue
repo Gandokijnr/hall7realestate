@@ -263,7 +263,7 @@ watch([allocationMapSection, () => route.hash], ([section, hash]) => {
 async function pdfFile(kind: string, recordId: string) {
   const { data } = await client.auth.getSession()
   if (!data.session) throw new Error('Your session has expired.')
-  return $fetch<Blob>(endpoint + (['signed_offer','payment'].includes(kind) ? '/document' : '/pdf'), {
+  return $fetch<Blob>(endpoint + (kind === 'signed_offer' ? '/document' : '/pdf'), {
     query: { kind, recordId }, responseType: 'blob',
     headers: { Authorization: 'Bearer ' + data.session.access_token },
   })
@@ -277,18 +277,29 @@ onBeforeUnmount(releaseApplicationPreview)
 
 async function previewDocument(kind: keyof typeof previewTitles, recordId: string) {
   if (previewLoading.value) return
-  const replacingPreview = applicationPreview.value?.open
+  const dialog = applicationPreview.value
+  if (!dialog) return
+  const replacingPreview = dialog.open
+  const isPayment = kind === 'payment'
   previewLoading.value = true
   previewError.value = ''
   try {
-    const pdf = await pdfFile(kind,recordId)
-    if (!applicationPreview.value || (replacingPreview && !applicationPreview.value.open)) return
+    if (isPayment) {
+      releaseApplicationPreview()
+      previewKind.value = kind
+      if (!dialog.open) dialog.showModal()
+    }
+    const file = isPayment
+      ? await request<{ url: string }>(endpoint + '/document',{ query:{ kind,recordId } })
+        .then(({ url }) => $fetch<Blob>(url,{ responseType:'blob', cache:'no-store', referrerPolicy:'no-referrer' }))
+      : await pdfFile(kind,recordId)
+    if (applicationPreview.value !== dialog || ((replacingPreview || isPayment) && !dialog.open)) return
     releaseApplicationPreview()
     previewKind.value = kind
-    previewIsImage.value = pdf.type.startsWith('image/')
+    previewIsImage.value = file.type.startsWith('image/')
     previewRecordId.value = recordId
-    applicationPreviewUrl.value = URL.createObjectURL(pdf)
-    if (!applicationPreview.value.open) applicationPreview.value.showModal()
+    applicationPreviewUrl.value = URL.createObjectURL(file)
+    if (!dialog.open) dialog.showModal()
   } catch {
     previewError.value = 'The document could not be previewed.'
   } finally {
@@ -480,7 +491,7 @@ function label(value: string) {
             </select>
           </label>
           <button v-if="['payment_verify','payment_reject'].includes(selected.command) && data.payments.some(payment => payment.id === paymentId && payment.hasFile)"
-            type="button" :disabled="previewLoading" @click="previewDocument('payment',paymentId)">View transaction receipt</button>
+            :class="primaryButton" type="button" :disabled="previewLoading" @click="previewDocument('payment',paymentId)">View transaction receipt</button>
           <template v-if="['application_submit','kyc_record'].includes(selected.command)">
             <ApplicationKycFields v-model="form.kyc" />
             <div :class="cards">
@@ -593,6 +604,7 @@ function label(value: string) {
           </ul>
         </details>
       </div>
+      <p v-if="previewLoading && !applicationPreviewUrl" role="status" class="py-8 text-center">Loading transaction receipt…</p>
       <p v-if="previewError" role="alert">{{ previewError }}</p>
       <img v-if="applicationPreviewUrl && previewIsImage" class="mx-auto max-h-[72dvh] max-w-full object-contain" :src="applicationPreviewUrl" alt="Uploaded transaction receipt">
       <iframe v-else-if="applicationPreviewUrl" class="block h-[72dvh] w-full border border-line" :src="applicationPreviewUrl" :title="previewTitles[previewKind] + ' PDF'"></iframe>
@@ -606,7 +618,7 @@ function label(value: string) {
           <td>{{ formatDate(payment.created_at) }}</td><td>{{ formatNaira(payment.amount) }}</td>
           <td>{{ payment.status }}<p v-if="payment.rejectionReason">{{ payment.rejectionReason }}</p></td>
           <td><button v-if="payment.receipt" type="button" :disabled="previewLoading" @click="previewDocument('receipt',payment.id)">Preview company receipt</button><span v-else>—</span></td>
-          <td><button v-if="payment.hasFile" type="button" :disabled="previewLoading"
+          <td><button v-if="payment.hasFile" :class="primaryButton" type="button" :disabled="previewLoading"
             @click="previewDocument('payment',payment.id)">View transaction receipt</button><span v-else>—</span></td>
         </tr></tbody>
       </table></div>
