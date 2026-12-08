@@ -125,6 +125,7 @@ async function openOfferTerms() {
 async function openOfferSignature() {
   const action = offerSignAction.value
   if (!action || busy.value) return
+  applicationPreview.value?.close()
   selection.value = (action.recordId ?? '') + action.command
   await nextTick()
   offerSigner.value?.focus()
@@ -251,6 +252,8 @@ const previewLoading = ref(false)
 const previewError = ref('')
 const previewTitles = { application:'Saved application preview', offer:'Offer letter preview', signed_offer:'Signed offer copy preview', allocation_map:'Allocation map preview' }
 const previewKind = ref<keyof typeof previewTitles>('application')
+const previewRecordId = ref('')
+const canPreviewApplication = computed(() => ['customer','ia','admin_officer','legal_officer'].includes(auth.role))
 const allocationMapSection = ref<HTMLElement>()
 watch([allocationMapSection, () => route.hash], ([section, hash]) => {
   if (section && hash === '#client-project-map') section.scrollIntoView({ block:'start' })
@@ -273,17 +276,18 @@ onBeforeUnmount(releaseApplicationPreview)
 
 async function previewDocument(kind: keyof typeof previewTitles, recordId: string) {
   if (previewLoading.value) return
+  const replacingPreview = applicationPreview.value?.open
   previewLoading.value = true
-  previewKind.value = kind
   previewError.value = ''
   try {
     const pdf = await pdfFile(kind,recordId)
-    if (!applicationPreview.value) return
+    if (!applicationPreview.value || (replacingPreview && !applicationPreview.value.open)) return
     releaseApplicationPreview()
+    previewKind.value = kind
+    previewRecordId.value = recordId
     applicationPreviewUrl.value = URL.createObjectURL(pdf)
-    applicationPreview.value.showModal()
+    if (!applicationPreview.value.open) applicationPreview.value.showModal()
   } catch {
-    releaseApplicationPreview()
     previewError.value = 'The document could not be previewed.'
   } finally {
     previewLoading.value = false
@@ -321,7 +325,7 @@ function label(value: string) {
       <nav v-if="otherActions.length || counterofferAction || directorApproval || advisorDraft || data.application || data.offer || data.payments.length || data.allocationMap || data.agreement || data.documents.length || data.history.length" class="flex flex-wrap items-center gap-x-4 gap-y-2 [&>a]:font-semibold [&>a]:underline [&>a]:underline-offset-4" aria-label="Transaction sections">
         <a v-if="otherActions.length && !counterofferOpen && !advisorDraftOpen" href="#transaction-actions">Available actions</a>
         <a v-if="counterofferAction || directorApproval" href="#transaction-concession">Concession decision</a>
-        <a v-if="data.application || advisorDraft" href="#client-kyc">Application and KYC</a>
+        <a v-if="advisorDraft || (data.application && canPreviewApplication)" href="#client-kyc">Application and KYC</a>
         <a v-if="data.offer" href="#client-offer">Offer letter</a>
         <a v-if="data.payments.length" href="#client-payments">Payments and receipts</a>
         <a v-if="data.allocationMap" href="#client-project-map">Project map</a>
@@ -426,7 +430,7 @@ function label(value: string) {
       <p>Opened {{ formatDateTime(data.clientFile.opened_at) }}</p>
       <nav class="flex flex-wrap items-center gap-4" aria-label="Client folder records">
         <a v-if="data.offer" href="#client-offer">Offer letter</a>
-        <a v-if="data.application" href="#client-kyc">Client KYC</a>
+        <a v-if="data.application && canPreviewApplication" href="#client-kyc">Client KYC</a>
         <a v-if="data.payments.length" href="#client-payments">Payments and receipts</a>
       </nav>
     </section>
@@ -508,8 +512,8 @@ function label(value: string) {
     </section>
     <p v-if="feedback" role="status">{{ feedback }}</p>
 
-    <section v-if="data.application || advisorDraft" id="client-kyc" :class="panel" class="scroll-mt-20">
-      <h2>Application and KYC</h2>
+    <section v-if="advisorDraft || (data.application && canPreviewApplication)" id="client-kyc" :class="panel" class="scroll-mt-20">
+      <h2 v-if="advisorDraft">Application and KYC</h2>
       <p v-if="draftFeedback" role="status">{{ draftFeedback }}</p>
       <div v-if="advisorDraft && !advisorDraftOpen">
         <button ref="advisorDraftButton" :class="primaryButton" type="button" :disabled="busy" @click="showAdvisorDraft(true)">
@@ -537,65 +541,17 @@ function label(value: string) {
           <button type="button" :disabled="busy" @click="showAdvisorDraft(false)">Cancel</button>
         </div>
       </form>
-      <template v-if="data.application">
-      <div v-if="auth.role === 'ia' && data.identity?.email">
-        <button :class="primaryButton" type="button" @click="copyApplicationLink">Copy application link</button>
-      </div>
-      <p class="capitalize">{{ label(data.application.status) }}</p>
-      <p v-if="data.application.status === 'correction_requested' && data.application.customer_correction">{{ data.application.customer_correction }}</p>
-      <p>{{ data.application.full_name }} · {{ data.application.email }} · {{ data.application.phone }}</p>
-      <p v-if="data.application.address">{{ data.application.address }}</p>
-      <dl v-if="data.application.kyc_details" :class="cards">
-        <div v-for="field in applicationKycFields.filter(item => data?.application?.kyc_details?.[item.key])" :key="field.key">
-          <dt>{{ field.label }}</dt><dd>{{ data.application.kyc_details[field.key] }}</dd>
-        </div>
-      </dl>
-      <dl v-if="data.application.id_type" :class="cards">
-        <div><dt>Identification</dt><dd>{{ data.application.id_type }} · {{ data.application.id_number }}</dd></div>
-        <div><dt>Next of kin</dt><dd>{{ data.application.next_of_kin_name }} · {{ data.application.next_of_kin_phone }}</dd></div>
-        <div><dt>Customer acknowledgement</dt><dd>{{ data.application.signature_name }}</dd></div>
-      </dl>
-      <div v-if="['customer','ia','admin_officer','legal_officer'].includes(auth.role)" class="flex flex-wrap items-center gap-4">
+      <div v-if="data.application && canPreviewApplication">
         <button :class="primaryButton" type="button" :disabled="previewLoading" @click="previewDocument('application',data.application.id)">
-          {{ previewLoading ? 'Loading preview…' : 'Preview application' }}
+          Preview application form
         </button>
-        <button v-if="auth.role === 'admin_officer' && data.application.hasPassport" type="button"
-          @click="download('passport',data.application.id)">Download passport photograph</button>
-        <button v-if="auth.role === 'admin_officer' && data.application.hasFile" type="button"
-          @click="download('application',data.application.id)">Download supporting KYC document</button>
       </div>
-      </template>
     </section>
 
     <section v-if="data.offer" id="client-offer" :class="panel" class="scroll-mt-20">
-      <h2>Offer letter</h2>
-      <p>{{ data.offer.offer_reference }} · Version {{ data.offer.version }} · {{ formatDate(data.offer.issued_at) }}</p>
-      <p>{{ data.offer.customer_name }} · {{ data.offer.customer_address }}</p>
-      <p>{{ data.offer.project_name }} · {{ data.offer.interested_unit }} · {{ formatNaira(data.offer.agreed_price) }}</p>
-      <p v-if="data.offer.property_location">{{ data.offer.property_location }} · {{ data.offer.property_type }}
-        <template v-if="data.offer.unit_count"> · {{ data.offer.unit_count }} unit(s)</template>
-      </p>
-      <p v-if="data.offer.area_sqm">{{ data.offer.area_sqm }} m²</p>
-      <p>{{ data.offer.payment_arrangement }}</p>
-      <p class="whitespace-pre-wrap">{{ data.offer.terms }}</p>
-      <p v-if="data.offer.payment_account"><strong>Company payment account</strong> · {{ data.offer.payment_account.bank_name }}
-        · {{ data.offer.payment_account.account_name }} · {{ data.offer.payment_account.account_number }}</p>
-      <p v-if="data.offer.signer_name"><strong>Signed by</strong> · {{ data.offer.signer_name }}</p>
-      <div class="flex flex-wrap items-center gap-4">
-        <button :class="primaryButton" type="button" :disabled="previewLoading" @click="previewDocument('offer',data.offer.id)">Preview offer letter</button>
-        <button v-if="offerSignAction" :class="primaryButton" type="button" @click="openOfferSignature">Sign offer</button>
-      </div>
-      <div v-if="data.offer.hasSignedCopy && ['customer','ia','admin_officer','finance_officer','legal_officer'].includes(auth.role)">
-        <button :class="primaryButton" type="button" :disabled="previewLoading" @click="previewDocument('signed_offer',data.offer.id)">Preview signed offer copy</button>
-      </div>
-      <div v-if="data.offerHistory?.length" class="grid gap-3">
-        <h3>Offer letter versions</h3>
-        <ul>
-          <li v-for="letter in data.offerHistory" :key="letter.id">
-            <button type="button" :disabled="previewLoading" @click="previewDocument('offer',letter.id)">Preview {{ letter.reference }} · Version {{ letter.version }} · {{ letter.validity }}</button>
-          </li>
-        </ul>
-      </div>
+      <button :class="primaryButton" type="button" :disabled="previewLoading" @click="previewDocument('offer',data.offer.id)">
+        Preview offer letter
+      </button>
     </section>
 
     <p v-if="previewError" role="alert">{{ previewError }}</p>
@@ -612,6 +568,29 @@ function label(value: string) {
         <h2 id="application-preview-title">{{ previewTitles[previewKind] }}</h2>
         <button :class="primaryButton" type="button" autofocus @click="applicationPreview?.close()">Close preview</button>
       </div>
+      <div v-if="previewKind === 'application' && data.application" class="mb-3 grid gap-2">
+        <p v-if="data.application.status === 'correction_requested' && data.application.customer_correction">{{ data.application.customer_correction }}</p>
+        <div v-if="auth.role === 'ia' && data.identity?.email">
+          <button type="button" @click="applicationPreview?.close(); copyApplicationLink()">Copy application link</button>
+        </div>
+      </div>
+      <div v-if="['offer','signed_offer'].includes(previewKind) && data.offer" class="mb-3 flex flex-wrap items-center gap-3">
+        <button v-if="previewKind === 'offer' && previewRecordId === data.offer.id && offerSignAction"
+          :class="primaryButton" type="button" :disabled="busy || previewLoading" @click="openOfferSignature">Sign offer</button>
+        <button v-if="previewKind === 'offer' && data.offer.hasSignedCopy && ['customer','ia','admin_officer','finance_officer','legal_officer'].includes(auth.role)"
+          type="button" :disabled="previewLoading" @click="previewDocument('signed_offer',data.offer.id)">Preview signed offer copy</button>
+        <button v-if="previewKind === 'signed_offer'" type="button" :disabled="previewLoading" @click="previewDocument('offer',data.offer.id)">Back to offer letter</button>
+        <details v-if="data.offerHistory?.some(letter => letter.id !== data?.offer?.id)">
+          <summary>Offer letter versions</summary>
+          <ul>
+            <li v-for="letter in data.offerHistory" :key="letter.id">
+              <button type="button" :disabled="previewLoading || (previewKind === 'offer' && previewRecordId === letter.id)"
+                @click="previewDocument('offer',letter.id)">{{ letter.reference }} · Version {{ letter.version }} · {{ letter.validity }}</button>
+            </li>
+          </ul>
+        </details>
+      </div>
+      <p v-if="previewError" role="alert">{{ previewError }}</p>
       <iframe class="block h-[72dvh] w-full border border-line" v-if="applicationPreviewUrl" :src="applicationPreviewUrl" :title="previewTitles[previewKind] + ' PDF'"></iframe>
     </dialog>
 
