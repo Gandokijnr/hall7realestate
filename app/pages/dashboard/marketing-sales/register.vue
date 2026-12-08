@@ -16,6 +16,10 @@ const route = useRoute()
 const error = ref('')
 const saving = ref(false)
 const enquiryId = typeof route.query.enquiry === 'string' ? route.query.enquiry : undefined
+const sourceId = typeof route.query.source === 'string' ? route.query.source : undefined
+const existingTransactionId = ref('')
+const clientEmail = ref('')
+const lookingUp = ref(false)
 const company = ref<CompanyCode | ''>('')
 const form = reactive({
   fullName: '', phone: '', email: '',
@@ -27,6 +31,7 @@ const companyProjects = computed(() => data.value?.projects.filter(project => pr
 const selectedProject = computed(() => companyProjects.value.find(project => project.id === form.projectId))
 const propertyTypes = computed(() => selectedProject.value?.property_types ?? [])
 const projectReady = computed(() => selectedProject.value?.status === 'active')
+const canSave = computed(() => projectReady.value && !lookingUp.value && (!sourceId || !!existingTransactionId.value))
 function projectLabel(project: ProjectOption) {
   const suffix = ' at ' + project.location
   return project.company_code === 'step_1' && !project.name.toLowerCase().endsWith(suffix.toLowerCase())
@@ -41,7 +46,22 @@ watchEffect(() => {
   company.value = project.company_code
   form.projectId = project.id
 })
+async function findClient(query: { source: string } | { email: string }) {
+  lookingUp.value = true
+  error.value = ''
+  try {
+    const contact = await request<{ source:string; fullName:string; email:string; phone:string }>('/api/prospects/repeat-purchase', { query })
+    existingTransactionId.value = contact.source
+    Object.assign(form,{ fullName:contact.fullName, email:contact.email, phone:contact.phone, leadSource:'Existing client' })
+  } catch {
+    error.value = 'No matching client could be loaded from your transactions.'
+  } finally {
+    lookingUp.value = false
+  }
+}
+
 onMounted(async () => {
+  if (sourceId) return findClient({ source:sourceId })
   if (!enquiryId) return
   try {
     const item = await request<{ contact_name: string | null; contact_phone: string | null; project_id: string }>(
@@ -55,17 +75,19 @@ onMounted(async () => {
   }
 })
 async function save() {
-  if (saving.value || !projectReady.value) return
+  if (saving.value || !canSave.value) return
   saving.value = true
   error.value = ''
   try {
     const result = await request<{ transaction: { id: string }; portal: 'sent' | 'existing' | 'failed' }>('/api/prospects', {
       method: 'POST', body: { ...form,areaSqm:form.areaSqm || undefined,
-        proposedAmount:form.proposedAmount || undefined,enquiryId },
+        proposedAmount:form.proposedAmount || undefined, enquiryId:existingTransactionId.value ? undefined : enquiryId,
+        existingTransactionId:existingTransactionId.value || undefined },
     })
     await navigateTo({ path: '/transactions/' + result.transaction.id, query: { portal: result.portal } })
   } catch {
-    error.value = 'The prospect could not be registered. Check the details and try again.'
+    error.value = existingTransactionId.value ? 'The new purchase could not be started. Check the property details and try again.'
+      : 'The prospect could not be registered. Check the details and try again.'
   } finally {
     saving.value = false
   }
@@ -73,16 +95,23 @@ async function save() {
 </script>
 
 <template>
-  <h1>Register prospect</h1>
+  <h1>{{ sourceId || existingTransactionId ? 'Start another purchase' : 'Register prospect' }}</h1>
+  <form v-if="!sourceId && !enquiryId && !existingTransactionId" class="panel stack" @submit.prevent="findClient({ email:clientEmail })">
+    <h2>Buying again?</h2>
+    <label>Existing client email <input v-model.trim="clientEmail" required type="email"></label>
+    <div><button class="button" :disabled="lookingUp || saving">Find existing client</button></div>
+  </form>
   <form class="panel stack" @submit.prevent="save">
+    <p v-if="lookingUp" role="status">Loading existing client…</p>
+    <p v-if="existingTransactionId">The new property will be added to this client's existing portal account.</p>
     <div class="cards">
-      <label>Full name <input v-model="form.fullName" required maxlength="150"></label>
-      <label>Phone <input v-model="form.phone" type="tel" required maxlength="20"></label>
-      <label>Email <input v-model.trim="form.email" type="email" required autocomplete="off">
-        <small>The client uses this address to set up their portal login.</small>
+      <label>Full name <input v-model="form.fullName" :readonly="!!existingTransactionId" required maxlength="150"></label>
+      <label>Phone <input v-model="form.phone" :readonly="!!existingTransactionId" type="tel" required maxlength="20"></label>
+      <label>Email <input v-model.trim="form.email" :readonly="!!existingTransactionId" type="email" required autocomplete="off">
+        <small v-if="!existingTransactionId">The client uses this address to set up their portal login.</small>
       </label>
-      <label>Address <input v-model="form.address" maxlength="300"></label>
-      <label>Occupation <input v-model="form.occupation" maxlength="120"></label>
+      <label v-if="!existingTransactionId">Address <input v-model="form.address" maxlength="300"></label>
+      <label v-if="!existingTransactionId">Occupation <input v-model="form.occupation" maxlength="120"></label>
       <label>Company <select v-model="company" required @change="form.projectId = ''">
         <option disabled value="">Choose a company</option>
         <option v-for="item in companies" :key="item.code" :value="item.code">{{ item.name }}</option>
@@ -106,7 +135,7 @@ async function save() {
       <p v-else-if="selectedProject" role="status">A project manager must set the price and activate this project before you can register prospects.</p>
       <PaymentPlanSelect v-model="form.paymentArrangement" />
       <label>Client's proposed price (₦) <NairaInput v-model="form.proposedAmount" /></label>
-      <label>Lead source <select v-model="form.leadSource" required>
+      <label v-if="!existingTransactionId">Lead source <select v-model="form.leadSource" required>
         <option disabled value="">Choose a source</option>
         <option>Call</option><option>Referral</option><option>Ads</option><option>WhatsApp</option><option>Walk-in</option><option>Other</option>
       </select></label>
@@ -114,6 +143,6 @@ async function save() {
     <label>Remarks <textarea v-model="form.remarks" maxlength="2000" /></label>
     <p v-if="projectsError" role="alert">Projects could not be loaded.</p>
     <p v-if="error" role="alert">{{ error }}</p>
-    <div><button class="button" :disabled="saving || !projectReady">Save prospect</button></div>
+    <div><button class="button" :disabled="saving || !canSave">{{ existingTransactionId ? 'Start new purchase' : 'Save prospect' }}</button></div>
   </form>
 </template>

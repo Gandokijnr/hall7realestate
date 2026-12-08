@@ -19,6 +19,7 @@ export const prospectSchema = z.object({
   negotiationRequired: z.boolean().default(false),
   remarks: z.string().max(2000).optional().nullable(),
   enquiryId: z.string().uuid().optional().nullable(),
+  existingTransactionId: z.uuid().optional(),
 })
 
 export type ProspectInput = z.infer<typeof prospectSchema>

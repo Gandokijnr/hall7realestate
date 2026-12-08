@@ -375,6 +375,7 @@ function label(value: string) {
           {{ sendingPortalLink ? 'Sending…' : 'Send client portal setup link' }}
         </button>
       </div>
+      <div><NuxtLink :class="primaryButton" :to="{ path:'/dashboard/marketing-sales/register', query:{ source:data.sale.id } }">Start another purchase</NuxtLink></div>
     </section>
     <div :class="cards">
       <section :class="panel">

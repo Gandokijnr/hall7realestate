@@ -454,10 +454,14 @@ test('an application submitted by the customer enables offer issuance and verifi
     [sale,'agreement_finance_sign',{ version:1 }])).rejects.toThrow(/permission denied/)
   const stepOne = (await db.query<{ id:string }>(`INSERT INTO property_projects
     (name,location,category,standard_price,company_code) VALUES ('StepOne test project','Abuja','Land',100,'step_1') RETURNING id`)).rows[0]!
-  const registration = await execute('ia','SELECT erp_register_prospect($1) AS result',[{
+  const repeatPurchase = {
     projectId:stepOne.id, fullName:'Customer Example', email:'customer@test.invalid', phone:'08011112222',
-    interestedUnit:'Plot 8', propertyType:'Land', leadSource:'Referral',
-  }])
+    interestedUnit:'Plot 8', propertyType:'Land', leadSource:'Existing client', existingTransactionId:sale,
+  }
+  await expect(execute('ia','SELECT erp_register_portal_prospect($1)',[{ ...repeatPurchase,email:'different@test.invalid' }]))
+    .rejects.toThrow('Existing client is outside the advisor portfolio')
+  const registration = await execute('ia','SELECT erp_register_portal_prospect($1) AS result',[repeatPurchase])
+  expect(registration.rows[0]).toMatchObject({ result:{ portal:{ status:'existing' } } })
   const secondSale = (registration.rows[0] as { result:{ transaction:{ id:string } } }).result.transaction.id
   const stepAction = (role:string,command:string,payload = {}) =>
     execute(role,'SELECT erp_sales_action($1,$2,$3)',[secondSale,command,payload])
@@ -465,6 +469,8 @@ test('an application submitted by the customer enables offer issuance and verifi
     [secondSale,'Plot 8','Cedar Street','unused.pdf'])).rejects.toThrow('Open the client file')
   await stepAction('ia','record_standard_acceptance',{ comment:'Customer accepted the listed price.' })
   await stepAction('ia','application_open')
+  expect((await db.query('SELECT address,id_number,kyc_details,status,signature_name,passport_path FROM application_forms WHERE transaction_id=$1',[secondSale])).rows)
+    .toEqual([{ address:'Ibadan', id_number:'TEST', kyc_details:kyc, status:'draft', signature_name:null, passport_path:null }])
   const stepPassport = secondSale+'/'+ids.customer+'/passport.jpg'
   const stepEvidence = secondSale+'/'+ids.customer+'/payment.webp'
   await db.query("INSERT INTO storage.objects VALUES('application-documents',$1),('payment-evidence',$2)",[stepPassport,stepEvidence])
