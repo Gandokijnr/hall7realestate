@@ -9,6 +9,7 @@ export default defineNuxtConfig({
   css: ['~/assets/css/main.css'],
   nitro: { serverAssets:[{ baseName:'branding',dir:fileURLToPath(new URL('./public/branding',import.meta.url)) }] },
   routeRules: {
+    '/sw.js': { headers: { 'Cache-Control': 'no-cache' } },
     '/**': {
       headers: {
         // The in-app application preview opens a generated PDF through a blob URL.
@@ -30,7 +31,12 @@ export default defineNuxtConfig({
   app: {
     head: {
       title: workspaceTitle,
-      link: [{ rel: 'icon', type: 'image/x-icon', href: '/favicon.ico' }],
+      link: [
+        { rel: 'icon', type: 'image/x-icon', href: '/favicon.ico' },
+        { rel: 'manifest', href: '/manifest.webmanifest' },
+        { rel: 'apple-touch-icon', href: '/branding/app-icon-180.png' },
+      ],
+      meta: [{ name:'theme-color', content:'#171717' }],
     },
   },
   typescript: { strict: true },
