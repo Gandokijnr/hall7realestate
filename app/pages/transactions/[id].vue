@@ -249,7 +249,7 @@ const applicationPreview = ref<HTMLDialogElement>()
 const applicationPreviewUrl = ref('')
 const previewLoading = ref(false)
 const previewError = ref('')
-const previewTitles = { application:'Saved application preview', offer:'Offer letter preview', allocation_map:'Allocation map preview' }
+const previewTitles = { application:'Saved application preview', offer:'Offer letter preview', signed_offer:'Signed offer copy preview', allocation_map:'Allocation map preview' }
 const previewKind = ref<keyof typeof previewTitles>('application')
 const allocationMapSection = ref<HTMLElement>()
 watch([allocationMapSection, () => route.hash], ([section, hash]) => {
@@ -259,7 +259,7 @@ watch([allocationMapSection, () => route.hash], ([section, hash]) => {
 async function pdfFile(kind: string, recordId: string) {
   const { data } = await client.auth.getSession()
   if (!data.session) throw new Error('Your session has expired.')
-  return $fetch<Blob>(endpoint + '/pdf', {
+  return $fetch<Blob>(endpoint + (kind === 'signed_offer' ? '/document' : '/pdf'), {
     query: { kind, recordId }, responseType: 'blob',
     headers: { Authorization: 'Bearer ' + data.session.access_token },
   })
@@ -582,18 +582,17 @@ function label(value: string) {
         · {{ data.offer.payment_account.account_name }} · {{ data.offer.payment_account.account_number }}</p>
       <p v-if="data.offer.signer_name"><strong>Signed by</strong> · {{ data.offer.signer_name }}</p>
       <div class="flex flex-wrap items-center gap-4">
-        <button :class="primaryButton" type="button" :disabled="previewLoading" @click="previewDocument('offer',data.offer.id)">Read offer letter</button>
-        <button :class="primaryButton" type="button" @click="downloadPdf('offer', data.offer.id)">Download offer PDF</button>
+        <button :class="primaryButton" type="button" :disabled="previewLoading" @click="previewDocument('offer',data.offer.id)">Preview offer letter</button>
         <button v-if="offerSignAction" :class="primaryButton" type="button" @click="openOfferSignature">Sign offer</button>
       </div>
       <div v-if="data.offer.hasSignedCopy && ['customer','ia','admin_officer','finance_officer','legal_officer'].includes(auth.role)">
-        <button :class="primaryButton" type="button" @click="download('signed_offer',data.offer.id)">Download signed offer</button>
+        <button :class="primaryButton" type="button" :disabled="previewLoading" @click="previewDocument('signed_offer',data.offer.id)">Preview signed offer copy</button>
       </div>
       <div v-if="data.offerHistory?.length" class="grid gap-3">
         <h3>Offer letter versions</h3>
         <ul>
           <li v-for="letter in data.offerHistory" :key="letter.id">
-            <button type="button" @click="downloadPdf('offer',letter.id)">{{ letter.reference }} · Version {{ letter.version }} · {{ letter.validity }}</button>
+            <button type="button" :disabled="previewLoading" @click="previewDocument('offer',letter.id)">Preview {{ letter.reference }} · Version {{ letter.version }} · {{ letter.validity }}</button>
           </li>
         </ul>
       </div>

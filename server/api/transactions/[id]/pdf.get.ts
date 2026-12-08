@@ -74,7 +74,8 @@ export default defineEventHandler(async (event) => {
       footer:'Please quote the offer reference when contacting Hall 7 about this transaction.',
     })
     setHeader(event,'Content-Type','application/pdf')
-    setHeader(event,'Content-Disposition','attachment; filename="offer-' + recordId + '.pdf"')
+    setHeader(event,'Content-Disposition','inline; filename="offer-' + recordId + '.pdf"')
+    setHeader(event,'Cache-Control','private, no-store')
     return Buffer.from(pdf)
   } else if (kind === 'application') {
     if (!['customer','ia','admin_officer','legal_officer'].includes(ctx.role)) throw createError({ statusCode: 403 })

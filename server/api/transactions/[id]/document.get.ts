@@ -47,6 +47,15 @@ export default defineEventHandler(async (event) => {
     bucket = 'application-documents'
   }
   if (!path) throw createError({ statusCode: 404, statusMessage: 'Document not found' })
+  if (kind === 'signed_offer') {
+    const { data, error } = await admin.storage.from(bucket).download(path)
+    if (error || !data) throw createError({ statusCode: 502, statusMessage: 'Document storage is unavailable' })
+    await audit(event,'document_previewed','transaction_document',recordId,ctx,null,{ transactionId:sale.id,kind })
+    setHeader(event,'Content-Type','application/pdf')
+    setHeader(event,'Content-Disposition','inline; filename="signed-offer.pdf"')
+    setHeader(event,'Cache-Control','private, no-store')
+    return Buffer.from(await data.arrayBuffer())
+  }
   const { data, error } = await admin.storage.from(bucket).createSignedUrl(path, 60, { download: true })
   if (error) throw createError({ statusCode: 502, statusMessage: 'Document storage is unavailable' })
   await audit(event,'document_link_issued','transaction_document',recordId,ctx,null,{ transactionId:sale.id,kind })
