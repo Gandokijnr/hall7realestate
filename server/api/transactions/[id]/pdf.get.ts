@@ -4,6 +4,7 @@ import type { ApplicationKyc } from '~~/shared/application-kyc'
 import { renderApplicationLetter } from '../../../utils/application-letter'
 import { renderPaymentReceipt } from '../../../utils/payment-receipt'
 import { readWithOptionalColumns } from '../../../utils/read-with-optional-columns'
+import { filterAgreementSnapshotForFinance, hasFinanceClientAccess } from '../../../utils/sales-access'
 import type { Database } from '~/types/database.generated'
 import { z } from 'zod'
 
@@ -19,6 +20,11 @@ export default defineEventHandler(async (event) => {
   const input = inputSchema.safeParse(getQuery(event))
   if (!input.success) throw createError({ statusCode: 400, statusMessage: 'Invalid document request' })
   const { kind, recordId } = input.data
+  const financeFullAccess = await hasFinanceClientAccess(event, ctx, sale.customer_id)
+  const financeRestricted = ctx.role === 'finance_officer' && !financeFullAccess
+  if (financeRestricted && !['receipt', 'agreement'].includes(kind)) {
+    throw createError({ statusCode: 403, statusMessage: 'Request full client access from Administration to view this document' })
+  }
   const admin = adminClient(event)
   if (kind === 'allocation_map') {
     const map = await requireCurrentAllocationMap(event,sale.id,recordId)
@@ -93,7 +99,9 @@ export default defineEventHandler(async (event) => {
     setHeader(event,'Cache-Control','private, no-store')
     return Buffer.from(pdf)
   } else if (kind === 'application') {
-    if (!['customer','ia','admin_officer','legal_officer'].includes(ctx.role)) throw createError({ statusCode: 403 })
+    if (!['customer','ia','admin_officer','legal_officer'].includes(ctx.role) && !(ctx.role === 'finance_officer' && financeFullAccess)) {
+      throw createError({ statusCode: 403 })
+    }
     const [application, prospect, project, advisor, payment] = await Promise.all([
       admin.from('application_forms')
         .select('full_name,email,phone,address,id_type,id_number,next_of_kin_name,next_of_kin_phone,next_of_kin_relationship,agreed_price,payment_arrangement,signature_name,status,kyc_details,passport_path')
@@ -180,7 +188,10 @@ export default defineEventHandler(async (event) => {
           .eq('agreement_id',recordId).eq('agreement_version',data.version),
       ])
       if (document.data?.snapshot) {
-        lines = [['Version',data.version],['Status',data.status],...Object.entries(document.data.snapshot)]
+        const snapshot = financeRestricted
+          ? filterAgreementSnapshotForFinance(document.data.snapshot as Record<string, unknown>) ?? {}
+          : document.data.snapshot
+        lines = [['Version',data.version],['Status',data.status],...Object.entries(snapshot)]
         for (const signature of signatures.data ?? []) {
           lines.push([signature.department, [signature.signed_by,signature.created_at,signature.integrity_hash].join(' / ')])
         }

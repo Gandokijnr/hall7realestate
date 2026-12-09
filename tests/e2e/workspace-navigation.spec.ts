@@ -450,3 +450,64 @@ test('the Director can counter, approve the agreed price, and hand off the appli
   await page.goto('/transactions/' + id)
   await expect(page.getByRole('button',{ name:'Send application form',exact:true })).toBeVisible()
 })
+
+test('Finance sees only finance details until Administration approves full client access', async ({ page,baseURL,request }) => {
+  const id = '00000000-0000-4000-8000-000000000111'
+  const financeToken = await signInFixture(page,baseURL!,'finance')
+  await page.goto('/transactions/' + id)
+
+  // Restricted view: financial details visible, non-financial client/investment details hidden
+  await expect(page.getByRole('heading',{ name:'Client',exact:true })).toBeVisible()
+  await expect(page.getByText('Tobi Lawal').first()).toBeVisible()
+  await expect(page.getByText('Approved discount · ₦15,000,000.00')).toBeVisible()
+  await expect(page.getByText('Verified payments · ₦45,000,000.00')).toBeVisible()
+  await expect(page.getByText('Outstanding · ₦40,000,000.00')).toBeVisible()
+  await expect(page.getByRole('heading',{ name:'Payment history' })).toBeVisible()
+  await expect(page.getByRole('heading',{ name:'Sales agreement' })).toBeVisible()
+  await expect(page.getByText('08011112222')).toHaveCount(0)
+  await expect(page.getByText('tobi@example.test')).toHaveCount(0)
+  await expect(page.getByText('Ada Adesina')).toHaveCount(0)
+  await expect(page.getByText('Plot 20')).toHaveCount(0)
+  await expect(page.getByText('Deed of Assignment')).toHaveCount(0)
+  await expect(page.getByRole('button',{ name:'Preview offer letter' })).toHaveCount(0)
+  await expect(page.getByText('14 Cedar Avenue')).toHaveCount(0)
+
+  // Restricted Finance is also blocked from non-finance document & PDF endpoints
+  const blockedDoc = await request.get('/api/transactions/' + id + '/document?kind=investment&recordId=00000000-0000-4000-8000-000000000183',{
+    headers:{ Authorization:'Bearer ' + financeToken },
+  })
+  expect(blockedDoc.status()).toBe(403)
+  const blockedOffer = await request.get('/api/transactions/' + id + '/pdf?kind=offer&recordId=00000000-0000-4000-8000-000000000181',{
+    headers:{ Authorization:'Bearer ' + financeToken },
+  })
+  expect(blockedOffer.status()).toBe(403)
+
+  // Finance requests full client access
+  await page.getByRole('button',{ name:'Request full client access' }).click()
+  const requestForm = page.getByRole('form',{ name:'Request full client access' })
+  await requestForm.getByLabel('Reason for requesting full client details').fill('Reconciling transfer against client unit and offer letter')
+  await requestForm.getByRole('button',{ name:'Submit access request' }).click()
+  await expect(page.getByText('Access request pending Administration approval')).toBeVisible()
+
+  // Administration reviews and approves the request on the Administration dashboard
+  await signInFixture(page,baseURL!,'admin')
+  await page.goto('/dashboard/administration')
+  const requestsPanel = page.getByRole('region',{ name:'Finance access requests' })
+  await expect(requestsPanel.getByText('Sade Finance')).toBeVisible()
+  await expect(requestsPanel.getByText('Reconciling transfer against client unit and offer letter')).toBeVisible()
+  page.once('dialog',dialog => dialog.accept())
+  await requestsPanel.getByRole('button',{ name:'Approve (24 hours)' }).click()
+  await expect(requestsPanel.getByText('Full client access approved for 24 hours.')).toBeVisible()
+
+  // Finance now sees full client and investment details
+  await signInFixture(page,baseURL!,'finance')
+  await page.goto('/transactions/' + id)
+  await expect(page.getByText(/Full client access is active until/)).toBeVisible()
+  await expect(page.getByRole('heading',{ name:'Client and advisor' })).toBeVisible()
+  await expect(page.getByText('08011112222')).toBeVisible()
+  await expect(page.getByText('Advisor · Ada Adesina')).toBeVisible()
+  await expect(page.getByText('14 Cedar Avenue')).toBeVisible()
+  await expect(page.getByRole('button',{ name:'Preview offer letter' })).toBeVisible()
+  await expect(page.getByText('Deed of Assignment')).toBeVisible()
+  await expect(page.getByText('Plot 20 · Cedar Avenue')).toBeVisible()
+})

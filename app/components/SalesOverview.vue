@@ -91,6 +91,7 @@ const recentNotifications = computed(() => {
 function notificationAction(item: WorkspaceNotification) {
   const link = item.link
   if (auth.isStaff && link?.startsWith('/dashboard/memos?thread=')) return 'Open memo'
+  if (link?.startsWith('/dashboard/administration#finance-access-requests')) return 'Review access request'
   if (link?.startsWith('/transactions/') && link.endsWith('#client-project-map')) return 'View allocation map'
   if (link?.startsWith('/transactions/')) return item.title === 'New prospect registered' ? 'Open prospect' : 'Open transaction'
   if (link === '/dashboard/intake' || link === '/portal/intake') return 'Open record'
@@ -195,6 +196,7 @@ function filter() {
     </details>
   </section>
   </div>
+  <FinanceAccessRequests v-if="auth.role === 'admin_officer'" />
   <section class="grid min-w-0 gap-3 rounded-xl border border-[#dce7e0] bg-white p-5" aria-labelledby="workspace-transactions-title">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <h2 id="workspace-transactions" ref="transactionsHeading" tabindex="-1" class="scroll-mt-20"><span id="workspace-transactions-title">Transactions</span> <small v-if="data" :class="countBadge" class="ms-1">{{ data.total }}</small></h2>

@@ -1,7 +1,72 @@
 import type { H3Event } from 'h3'
 import { z } from 'zod'
+import type { StaffContext } from './auth'
 
 export const paymentEvidenceRoles = ['customer','ia','hod','admin_officer','finance_officer','coo','director','legal_officer']
+
+const financeAgreementSnapshotKeys = new Set([
+  'transaction',
+  'customer',
+  'project',
+  'price',
+  'initial_deposit',
+  'paid',
+  'balance',
+  'outstanding_balance',
+  'arrangement',
+])
+
+export const financeActivityActions = new Set([
+  'payment_submit',
+  'payment_verify',
+  'payment_reject',
+  'agreement_submit',
+  'agreement_admin_sign',
+  'agreement_admin_return',
+  'agreement_finance_sign',
+  'agreement_finance_return',
+])
+
+export function filterAgreementSnapshotForFinance(snapshot: Record<string, unknown> | null | undefined) {
+  if (!snapshot || typeof snapshot !== 'object') return snapshot ?? undefined
+  return Object.fromEntries(
+    Object.entries(snapshot).filter(([key]) => financeAgreementSnapshotKeys.has(key)),
+  )
+}
+
+export async function getFinanceClientAccess(event: H3Event, customerId: string, userId: string) {
+  const { data, error } = await adminClient(event)
+    .from('finance_client_access_requests')
+    .select('id,status,reason,review_remarks,created_at,reviewed_at,expires_at')
+    .eq('customer_id', customerId)
+    .eq('requested_by', userId)
+    .order('created_at', { ascending: false })
+    .limit(5)
+  if (error) throw createError({ statusCode: 500, statusMessage: 'Client access state could not be verified' })
+  const rows = data ?? []
+  const now = Date.now()
+  const active = rows.find(row => row.status === 'approved' && row.expires_at && Date.parse(row.expires_at) > now)
+  const latest = rows[0] ?? null
+  return {
+    hasFullAccess: !!active,
+    expiresAt: active?.expires_at ?? null,
+    latestRequest: latest ? {
+      id: latest.id,
+      status: latest.status as 'pending' | 'approved' | 'rejected' | 'revoked',
+      reason: latest.reason,
+      reviewRemarks: latest.review_remarks,
+      createdAt: latest.created_at,
+      reviewedAt: latest.reviewed_at,
+      expiresAt: latest.expires_at,
+    } : null,
+  }
+}
+
+export async function hasFinanceClientAccess(event: H3Event, ctx: StaffContext, customerId: string): Promise<boolean> {
+  if (ctx.role !== 'finance_officer') return true
+  const { hasFullAccess } = await getFinanceClientAccess(event, customerId, ctx.userId)
+  return hasFullAccess
+}
 
 export async function requireCurrentAllocationMap(event: H3Event, saleId: string, recordId: string) {
   const { data, error } = await adminClient(event).from('property_allocation_maps').select('id,file_path')

@@ -254,7 +254,95 @@ const previewTitles = { application:'Saved application preview', offer:'Offer le
 const previewIsImage = ref(false)
 const previewKind = ref<keyof typeof previewTitles>('application')
 const previewRecordId = ref('')
-const canPreviewApplication = computed(() => ['customer','ia','admin_officer','legal_officer'].includes(auth.role))
+const canPreviewApplication = computed(() =>
+  ['customer','ia','admin_officer','legal_officer'].includes(auth.role)
+  || (auth.role === 'finance_officer' && !!data.value?.financeAccess?.hasFullAccess),
+)
+const financeRestricted = computed(() => auth.role === 'finance_officer' && !data.value?.financeAccess?.hasFullAccess)
+
+const accessFormOpen = ref(false)
+const accessReason = ref('')
+const accessBusy = ref(false)
+const accessFeedback = ref('')
+const accessError = ref('')
+const accessReasonInput = ref<HTMLTextAreaElement>()
+
+async function openAccessForm() {
+  accessError.value = ''
+  accessFeedback.value = ''
+  accessFormOpen.value = true
+  await nextTick()
+  accessReasonInput.value?.focus()
+}
+
+async function submitAccessRequest() {
+  if (accessBusy.value) return
+  const trimmed = accessReason.value.trim()
+  if (trimmed.length < 5) {
+    accessError.value = 'Enter a reason (at least 5 characters).'
+    return
+  }
+  accessBusy.value = true
+  accessError.value = ''
+  accessFeedback.value = ''
+  try {
+    await request(endpoint + '/access-request', { method: 'POST', body: { reason: trimmed } })
+    accessReason.value = ''
+    accessFormOpen.value = false
+    await refresh()
+    accessFeedback.value = 'Access request sent to Administration for approval.'
+  } catch (err) {
+    const response = err && typeof err === 'object' && 'data' in err
+      ? err.data as { data?: { detail?: string } } | undefined
+      : undefined
+    accessError.value = response?.data?.detail ?? 'The access request could not be submitted.'
+  } finally {
+    accessBusy.value = false
+  }
+}
+
+const adminAccessRemarks = reactive<Record<string, string>>({})
+const adminAccessBusy = ref('')
+const adminAccessMessage = ref('')
+const adminAccessError = ref('')
+
+async function reviewFinanceAccess(requestId: string, decision: 'approve' | 'reject' | 'revoke') {
+  if (adminAccessBusy.value) return
+  adminAccessMessage.value = ''
+  adminAccessError.value = ''
+  const remarks = (adminAccessRemarks[requestId] ?? '').trim()
+  if (decision === 'reject' && !remarks) {
+    adminAccessError.value = 'Enter a reason before declining the access request.'
+    return
+  }
+  const promptText = decision === 'approve'
+    ? 'Approve 24-hour full client access for Finance?'
+    : decision === 'reject'
+      ? 'Decline this Finance access request?'
+      : 'Revoke Finance’s full client access?'
+  if (!window.confirm(promptText)) return
+  adminAccessBusy.value = requestId
+  try {
+    await request('/api/finance-access/' + requestId + '/review', {
+      method: 'POST',
+      body: { decision, remarks: remarks || undefined, durationHours: 24 },
+    })
+    delete adminAccessRemarks[requestId]
+    await refresh()
+    adminAccessMessage.value = decision === 'approve'
+      ? 'Full client access approved for 24 hours.'
+      : decision === 'reject'
+        ? 'Access request declined.'
+        : 'Full client access revoked.'
+  } catch (err) {
+    const response = err && typeof err === 'object' && 'data' in err
+      ? err.data as { data?: { detail?: string } } | undefined
+      : undefined
+    adminAccessError.value = response?.data?.detail ?? 'Could not update the access request.'
+  } finally {
+    adminAccessBusy.value = ''
+  }
+}
 const allocationMapSection = ref<HTMLElement>()
 watch([allocationMapSection, () => route.hash], ([section, hash]) => {
   if (section && hash === '#client-project-map') section.scrollIntoView({ block:'start' })
@@ -379,13 +467,16 @@ function label(value: string) {
     </section>
     <div :class="cards">
       <section :class="panel">
-        <h2>{{ data.verified > 0 ? 'Client and advisor' : 'Prospect and advisor' }}</h2>
+        <h2>{{ financeRestricted ? (data.verified > 0 ? 'Client' : 'Prospect') : (data.verified > 0 ? 'Client and advisor' : 'Prospect and advisor') }}</h2>
         <p>{{ data.identity?.full_name }}</p>
-        <p>{{ data.identity?.phone }}</p>
+        <p v-if="data.identity?.phone">{{ data.identity.phone }}</p>
+        <p v-if="data.identity?.email && !financeRestricted">{{ data.identity.email }}</p>
         <p v-if="data.prospect?.property_type">{{ data.prospect.property_type }}</p>
         <p v-if="data.prospect?.lead_source">Lead source · {{ data.prospect.lead_source }}</p>
-        <p>Advisor · {{ data.advisor?.first_name }} {{ data.advisor?.last_name }}</p>
-        <p>{{ data.advisor?.email }} {{ data.advisor?.phone }}</p>
+        <template v-if="data.advisor">
+          <p>Advisor · {{ data.advisor.first_name }} {{ data.advisor.last_name }}</p>
+          <p v-if="data.advisor.email || data.advisor.phone">{{ data.advisor.email }} {{ data.advisor.phone }}</p>
+        </template>
       </section>
       <section :class="panel">
         <h2>Price and balance</h2>
@@ -402,7 +493,7 @@ function label(value: string) {
         <h2>Concession</h2>
         <p>The assigned advisor can start a negotiation. The HOD then forwards it for Director review.</p>
       </section>
-      <section v-if="data.concession && (auth.role !== 'customer' || data.concession.approved_amount || data.concession.counteroffer_token)" id="transaction-concession" :class="panel" class="scroll-mt-20">
+      <section v-if="data.concession && !financeRestricted && (auth.role !== 'customer' || data.concession.approved_amount || data.concession.counteroffer_token)" id="transaction-concession" :class="panel" class="scroll-mt-20">
         <h2>Concession</h2>
         <p class="capitalize">{{ label(data.concession.status) }}</p>
         <p v-if="data.concession.proposed_amount">Proposed · {{ formatNaira(data.concession.proposed_amount) }}</p>
@@ -435,6 +526,85 @@ function label(value: string) {
         </form>
       </section>
     </div>
+
+    <section v-if="auth.role === 'finance_officer' && data.financeAccess" :class="panel" aria-label="Full client details access">
+      <h2>Full client details access</h2>
+      <template v-if="data.financeAccess.hasFullAccess">
+        <p role="status" class="rounded-lg bg-[#e7f2eb] px-3 py-2 text-sm font-semibold text-[#1b4a37]">
+          Full client access is active until {{ formatDateTime(data.financeAccess.expiresAt) }}.
+        </p>
+      </template>
+      <template v-else>
+        <p class="text-sm text-[#435c50]">
+          Finance only views payment, pricing and sales agreement details by default. Request access from Administration if you need to see full client and investment details.
+        </p>
+        <p v-if="accessFeedback" role="status">{{ accessFeedback }}</p>
+        <p v-if="accessError" role="alert">{{ accessError }}</p>
+        <div v-if="data.financeAccess.latestRequest?.status === 'pending'" class="grid gap-1 rounded-lg border border-[#dce7e0] bg-[#f7fbf9] p-3 text-sm">
+          <strong>Access request pending Administration approval</strong>
+          <span>Requested {{ formatDateTime(data.financeAccess.latestRequest.createdAt) }}</span>
+          <span>Reason · {{ data.financeAccess.latestRequest.reason }}</span>
+        </div>
+        <template v-else>
+          <p v-if="data.financeAccess.latestRequest?.status === 'rejected'" class="text-sm text-[#7a2e22]">
+            Previous request was declined{{ data.financeAccess.latestRequest.reviewRemarks ? ': ' + data.financeAccess.latestRequest.reviewRemarks : '.' }}
+          </p>
+          <p v-else-if="data.financeAccess.latestRequest?.status === 'revoked'" class="text-sm text-[#435c50]">
+            Previous full access was revoked by Administration{{ data.financeAccess.latestRequest.reviewRemarks ? ': ' + data.financeAccess.latestRequest.reviewRemarks : '.' }}
+          </p>
+          <p v-else-if="data.financeAccess.latestRequest?.status === 'approved'" class="text-sm text-[#435c50]">
+            Previous full access expired on {{ formatDateTime(data.financeAccess.latestRequest.expiresAt) }}.
+          </p>
+          <div v-if="!accessFormOpen">
+            <button type="button" :class="primaryButton" :disabled="accessBusy" @click="openAccessForm">
+              Request full client access
+            </button>
+          </div>
+          <form v-else class="grid gap-3" aria-label="Request full client access" @submit.prevent="submitAccessRequest">
+            <label>
+              Reason for requesting full client details
+              <textarea ref="accessReasonInput" v-model="accessReason" required minlength="5" maxlength="1000" placeholder="Explain why Finance needs to view non-financial client or investment details" />
+            </label>
+            <div class="flex flex-wrap items-center gap-3">
+              <button :class="primaryButton" :disabled="accessBusy">{{ accessBusy ? 'Submitting…' : 'Submit access request' }}</button>
+              <button type="button" :disabled="accessBusy" @click="accessFormOpen = false">Cancel</button>
+            </div>
+          </form>
+        </template>
+      </template>
+    </section>
+
+    <section v-if="auth.role === 'admin_officer' && data.financeAccessRequests?.length" :class="panel" aria-label="Finance client access requests">
+      <h2>Finance access requests</h2>
+      <p v-if="adminAccessMessage" role="status">{{ adminAccessMessage }}</p>
+      <p v-if="adminAccessError" role="alert">{{ adminAccessError }}</p>
+      <ul class="grid gap-3 divide-y divide-line">
+        <li v-for="req in data.financeAccessRequests" :key="req.id" class="grid gap-2 pt-3 first:pt-0">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <strong>{{ req.requesterName }}</strong>
+            <span class="rounded-md bg-[#e7f2eb] px-2 py-0.5 text-xs font-semibold capitalize text-[#234d3c]">{{ req.status }}</span>
+          </div>
+          <p class="text-sm text-[#456257]">
+            Requested {{ formatDateTime(req.createdAt) }}
+            <template v-if="req.status === 'approved' && req.expiresAt"> · Expires {{ formatDateTime(req.expiresAt) }}</template>
+          </p>
+          <p class="text-sm">Reason · {{ req.reason }}</p>
+          <p v-if="req.reviewRemarks" class="text-sm text-[#456257]">Remarks · {{ req.reviewRemarks }}</p>
+          <template v-if="req.status === 'pending'">
+            <label class="text-sm">Remarks (required if declining)
+              <input v-model.trim="adminAccessRemarks[req.id]" maxlength="1000" placeholder="Optional approval note or decline reason">
+            </label>
+            <div class="flex flex-wrap items-center gap-3">
+              <button type="button" :class="primaryButton" :disabled="adminAccessBusy === req.id" @click="reviewFinanceAccess(req.id, 'approve')">Approve (24 hours)</button>
+              <button type="button" :disabled="adminAccessBusy === req.id" @click="reviewFinanceAccess(req.id, 'reject')">Decline</button>
+            </div>
+          </template>
+          <div v-else-if="req.status === 'approved' && req.expiresAt && Date.parse(req.expiresAt) > Date.now()">
+            <button type="button" :disabled="adminAccessBusy === req.id" @click="reviewFinanceAccess(req.id, 'revoke')">Revoke access</button>
+          </div>
+        </li>
+      </ul>
+    </section>
 
     <section v-if="data.clientFile" :class="panel">
       <h2>Digital client folder</h2>
@@ -592,7 +762,7 @@ function label(value: string) {
       <div v-if="['offer','signed_offer'].includes(previewKind) && data.offer" class="mb-3 flex flex-wrap items-center gap-3">
         <button v-if="previewKind === 'offer' && previewRecordId === data.offer.id && offerSignAction"
           :class="primaryButton" type="button" :disabled="busy || previewLoading" @click="openOfferSignature">Sign offer</button>
-        <button v-if="previewKind === 'offer' && data.offer.hasSignedCopy && ['customer','ia','admin_officer','finance_officer','legal_officer'].includes(auth.role)"
+        <button v-if="previewKind === 'offer' && data.offer.hasSignedCopy && (['customer','ia','admin_officer','legal_officer'].includes(auth.role) || (auth.role === 'finance_officer' && !!data.financeAccess?.hasFullAccess))"
           type="button" :disabled="previewLoading" @click="previewDocument('signed_offer',data.offer.id)">Preview signed offer copy</button>
         <button v-if="previewKind === 'signed_offer'" type="button" :disabled="previewLoading" @click="previewDocument('offer',data.offer.id)">Back to offer letter</button>
         <details v-if="data.offerHistory?.some(letter => letter.id !== data?.offer?.id)">

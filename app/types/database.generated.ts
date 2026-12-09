@@ -577,6 +577,56 @@ export type Database = {
           { foreignKeyName: "document_versions_created_by_fkey"; columns: ["created_by"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
         ]
       }
+      finance_client_access_requests: {
+        Row: {
+          id: string
+          customer_id: string
+          transaction_id: string | null
+          requested_by: string
+          reason: string
+          status: string
+          reviewed_by: string | null
+          review_remarks: string | null
+          reviewed_at: string | null
+          expires_at: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          customer_id: string
+          transaction_id?: string | null
+          requested_by: string
+          reason: string
+          status?: string
+          reviewed_by?: string | null
+          review_remarks?: string | null
+          reviewed_at?: string | null
+          expires_at?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          customer_id?: string
+          transaction_id?: string | null
+          requested_by?: string
+          reason?: string
+          status?: string
+          reviewed_by?: string | null
+          review_remarks?: string | null
+          reviewed_at?: string | null
+          expires_at?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: [
+          { foreignKeyName: "finance_client_access_requests_customer_id_fkey"; columns: ["customer_id"]; isOneToOne: false; referencedRelation: "customers"; referencedColumns: ["id"] },
+          { foreignKeyName: "finance_client_access_requests_requested_by_fkey"; columns: ["requested_by"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
+          { foreignKeyName: "finance_client_access_requests_reviewed_by_fkey"; columns: ["reviewed_by"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
+          { foreignKeyName: "finance_client_access_requests_transaction_id_fkey"; columns: ["transaction_id"]; isOneToOne: false; referencedRelation: "property_transactions"; referencedColumns: ["id"] },
+        ]
+      }
       inspection_bookings: {
         Row: {
           id: string
@@ -1142,6 +1192,7 @@ export type Database = {
           documentation_status: string | null
           created_at: string
           updated_at: string
+          repeat_of_transaction_id: string | null
         }
         Insert: {
           id?: string
@@ -1163,6 +1214,7 @@ export type Database = {
           documentation_status?: string | null
           created_at?: string
           updated_at?: string
+          repeat_of_transaction_id?: string | null
         }
         Update: {
           id?: string
@@ -1184,6 +1236,7 @@ export type Database = {
           documentation_status?: string | null
           created_at?: string
           updated_at?: string
+          repeat_of_transaction_id?: string | null
         }
         Relationships: [
           { foreignKeyName: "property_transactions_advisor_id_fkey"; columns: ["advisor_id"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
@@ -1191,6 +1244,7 @@ export type Database = {
           { foreignKeyName: "property_transactions_project_id_fkey"; columns: ["project_id"]; isOneToOne: false; referencedRelation: "property_projects"; referencedColumns: ["id"] },
           { foreignKeyName: "property_transactions_prospect_id_fkey"; columns: ["prospect_id"]; isOneToOne: true; referencedRelation: "prospects"; referencedColumns: ["id"] },
           { foreignKeyName: "property_transactions_prospect_owner_fkey"; columns: ["prospect_id","advisor_id"]; isOneToOne: false; referencedRelation: "prospects"; referencedColumns: ["id","advisor_id"] },
+          { foreignKeyName: "property_transactions_repeat_of_transaction_id_fkey"; columns: ["repeat_of_transaction_id"]; isOneToOne: false; referencedRelation: "property_transactions"; referencedColumns: ["id"] },
         ]
       }
       prospects: {
@@ -1465,6 +1519,7 @@ export type Database = {
       erp_client_allocation_map_transactions: { Args: { transaction_ids: (string)[] }; Returns: { transaction_id: string }[] }
       erp_client_folder: { Args: { client_number: string }; Returns: Json }
       erp_concession: { Args: { target: string; command: string; payload: Json }; Returns: string }
+      erp_finance_has_client_access: { Args: { target_customer: string; viewer: string }; Returns: boolean }
       erp_has_permission: { Args: { permission_key: string }; Returns: boolean }
       erp_link_customer: { Args: Record<never, never>; Returns: undefined }
       erp_manage_intake: { Args: { record_id: string; kind: string; new_status: string; advisor: string; new_date: string; new_time: string }; Returns: undefined }
@@ -1479,6 +1534,8 @@ export type Database = {
       erp_record_allocation_map: { Args: { target: string; plot_label: string; street_label: string; attachment: string }; Returns: Json }
       erp_register_portal_prospect: { Args: { payload: Json }; Returns: Json }
       erp_register_prospect: { Args: { payload: Json }; Returns: Json }
+      erp_request_finance_client_access: { Args: { target_transaction: string; request_reason: string }; Returns: Json }
+      erp_review_finance_client_access: { Args: { request_id: string; decision: string; remarks: string; duration_hours: number }; Returns: Json }
       erp_role: { Args: Record<never, never>; Returns: string }
       erp_sales_action: { Args: { target: string; command: string; payload: Json }; Returns: Json }
       erp_save_application_draft: { Args: { target: string; payload: Json }; Returns: Json }

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { paymentEvidenceRoles } from '../../../utils/sales-access'
+import { hasFinanceClientAccess, paymentEvidenceRoles } from '../../../utils/sales-access'
 
 export default defineEventHandler(async (event) => {
   const { sale, ctx } = await requireSale(event)
@@ -9,6 +9,10 @@ export default defineEventHandler(async (event) => {
   }).safeParse(getQuery(event))
   if (!input.success) throw createError({ statusCode: 400, statusMessage: 'Invalid document request' })
   const { kind, recordId } = input.data
+  const financeFullAccess = await hasFinanceClientAccess(event, ctx, sale.customer_id)
+  if (kind !== 'payment' && ctx.role === 'finance_officer' && !financeFullAccess) {
+    throw createError({ statusCode: 403, statusMessage: 'Request full client access from Administration to view this document' })
+  }
   const admin = adminClient(event)
   let path: string | null | undefined
   let bucket: string
@@ -39,7 +43,7 @@ export default defineEventHandler(async (event) => {
     path = data?.evidence_path
     bucket = 'payment-evidence'
   } else {
-    if (!['customer','ia','admin_officer','legal_officer'].includes(ctx.role)) {
+    if (!['customer','ia','admin_officer','legal_officer'].includes(ctx.role) && !(ctx.role === 'finance_officer' && financeFullAccess)) {
       throw createError({ statusCode: 403, statusMessage: 'Document access denied' })
     }
     const { data } = await admin.from('application_forms').select('supporting_path,passport_path').eq('id', recordId)

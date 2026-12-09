@@ -714,3 +714,101 @@ test('the sole HOD regains visibility, metrics and missed alerts for an unassign
   expect((await db.query('SELECT supervisor_id FROM department_members WHERE profile_id=$1',[ids.another])).rows)
     .toEqual([{ supervisor_id:ids.director }])
 })
+
+test('Finance is restricted to finance records by default and unlocks client details upon Administration approval', async () => {
+  const saleInfo = (await db.query<{ customer_id:string; prospect_id:string }>(
+    'SELECT customer_id, prospect_id FROM property_transactions WHERE id=$1', [sale],
+  )).rows[0]!
+
+  // By default, Finance cannot read prospects, stage history, or client_files directly via RLS
+  expect((await execute('finance_officer', 'SELECT public.erp_finance_has_client_access($1) AS allowed', [saleInfo.customer_id])).rows)
+    .toEqual([{ allowed: false }])
+  expect((await execute('finance_officer', 'SELECT id FROM prospects WHERE customer_id=$1', [saleInfo.customer_id])).rows)
+    .toHaveLength(0)
+  expect((await execute('finance_officer', 'SELECT id FROM transaction_stage_history WHERE transaction_id=$1', [sale])).rows)
+    .toHaveLength(0)
+  expect((await execute('finance_officer', 'SELECT id FROM client_files WHERE transaction_id=$1', [sale])).rows)
+    .toHaveLength(0)
+
+  // Non-finance roles cannot request Finance access, and short reasons are rejected
+  await expect(execute('ia', 'SELECT erp_request_finance_client_access($1,$2)', [sale, 'Need client details']))
+    .rejects.toThrow('Only Finance')
+  await expect(execute('finance_officer', 'SELECT erp_request_finance_client_access($1,$2)', [sale, 'abc']))
+    .rejects.toThrow('5-1000')
+
+  // Finance requests access -> creates pending request + notifies admin_officer
+  const requested = (await execute('finance_officer', 'SELECT erp_request_finance_client_access($1,$2) AS result', [
+    sale, 'Need to verify client unit allocation against bank transfer reference',
+  ])).rows[0] as { result: { id: string; status: string } }
+  expect(requested.result.status).toBe('pending')
+
+  // Duplicate pending request returns the existing pending request cleanly
+  const duplicate = (await execute('finance_officer', 'SELECT erp_request_finance_client_access($1,$2) AS result', [
+    sale, 'Requesting again while pending',
+  ])).rows[0] as { result: { id: string; status: string; alreadyPending: boolean } }
+  expect(duplicate.result).toMatchObject({ id: requested.result.id, status: 'pending', alreadyPending: true })
+
+  expect((await db.query("SELECT user_id FROM notifications WHERE entity_id=$1 AND title='Finance access request'", [requested.result.id])).rows)
+    .toEqual([{ user_id: ids.admin_officer }])
+
+  // Only admin_officer (not super_admin, not finance_officer) can review
+  await expect(execute('super_admin', 'SELECT erp_review_finance_client_access($1,$2)', [requested.result.id, 'approve']))
+    .rejects.toThrow('Only Administration')
+  await expect(execute('finance_officer', 'SELECT erp_review_finance_client_access($1,$2)', [requested.result.id, 'approve']))
+    .rejects.toThrow('Only Administration')
+
+  // Admin approves for 24h -> unlocks client across all of that client's transactions, notifies Finance
+  const approved = (await execute('admin_officer', 'SELECT erp_review_finance_client_access($1,$2,$3,$4) AS result', [
+    requested.result.id, 'approve', 'Verified need for reconciliation', 24,
+  ])).rows[0] as { result: { id: string; status: string; expiresAt: string } }
+  expect(approved.result.status).toBe('approved')
+  expect(Date.parse(approved.result.expiresAt)).toBeGreaterThan(Date.now())
+
+  expect((await execute('finance_officer', 'SELECT public.erp_finance_has_client_access($1) AS allowed', [saleInfo.customer_id])).rows)
+    .toEqual([{ allowed: true }])
+  expect((await execute('finance_officer', 'SELECT id FROM prospects WHERE customer_id=$1', [saleInfo.customer_id])).rows.length)
+    .toBeGreaterThanOrEqual(2)
+  expect((await execute('finance_officer', 'SELECT id FROM transaction_stage_history WHERE transaction_id=$1', [sale])).rows.length)
+    .toBeGreaterThan(0)
+  expect((await execute('finance_officer', 'SELECT id FROM client_files WHERE transaction_id=$1', [sale])).rows)
+    .toHaveLength(1)
+  expect((await db.query("SELECT user_id, title FROM notifications WHERE entity_id=$1 AND title='Full client access approved'", [requested.result.id])).rows)
+    .toEqual([{ user_id: ids.finance_officer, title: 'Full client access approved' }])
+
+  // Unrelated client remains restricted
+  const otherReg = await execute('another', 'SELECT erp_register_prospect($1) AS result', [{
+    projectId: project, fullName: 'Unrelated Client', phone: '08059998888', propertyType: 'Land', leadSource: 'Call',
+  }])
+  const otherTxId = (otherReg.rows[0] as { result: { transaction: { id: string } } }).result.transaction.id
+  const otherCustomerId = (await db.query<{ customer_id: string }>('SELECT customer_id FROM property_transactions WHERE id=$1', [otherTxId])).rows[0]!.customer_id
+  expect((await execute('finance_officer', 'SELECT id FROM prospects WHERE customer_id=$1', [otherCustomerId])).rows)
+    .toHaveLength(0)
+
+  // Admin can revoke active access immediately
+  const revoked = (await execute('admin_officer', 'SELECT erp_review_finance_client_access($1,$2,$3) AS result', [
+    requested.result.id, 'revoke', 'Reconciliation complete',
+  ])).rows[0] as { result: { status: string } }
+  expect(revoked.result.status).toBe('revoked')
+  expect((await execute('finance_officer', 'SELECT public.erp_finance_has_client_access($1) AS allowed', [saleInfo.customer_id])).rows)
+    .toEqual([{ allowed: false }])
+  expect((await execute('finance_officer', 'SELECT id FROM prospects WHERE customer_id=$1', [saleInfo.customer_id])).rows)
+    .toHaveLength(0)
+
+  // Expired grants do not grant access
+  await db.query("UPDATE finance_client_access_requests SET status='approved', expires_at=now() - interval '1 minute' WHERE id=$1", [requested.result.id])
+  expect((await execute('finance_officer', 'SELECT public.erp_finance_has_client_access($1) AS allowed', [saleInfo.customer_id])).rows)
+    .toEqual([{ allowed: false }])
+
+  // Finance can submit a new request and Admin can decline with remarks
+  const secondReq = (await execute('finance_officer', 'SELECT erp_request_finance_client_access($1,$2) AS result', [
+    sale, 'Need KYC address check',
+  ])).rows[0] as { result: { id: string; status: string } }
+  await expect(execute('admin_officer', 'SELECT erp_review_finance_client_access($1,$2)', [secondReq.result.id, 'reject']))
+    .rejects.toThrow('Enter a reason')
+  const rejected = (await execute('admin_officer', 'SELECT erp_review_finance_client_access($1,$2,$3) AS result', [
+    secondReq.result.id, 'reject', 'Not required for payment verification',
+  ])).rows[0] as { result: { status: string } }
+  expect(rejected.result.status).toBe('rejected')
+  expect((await execute('finance_officer', 'SELECT public.erp_finance_has_client_access($1) AS allowed', [saleInfo.customer_id])).rows)
+    .toEqual([{ allowed: false }])
+})

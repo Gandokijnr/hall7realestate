@@ -29,6 +29,7 @@ export const workspaceOverview: Record<RoleKey, { description: string; items: Wo
       { label: 'Open client files', detail: 'Find purchases at the client account stage after payment verification.', icon: 'folder-open', stage: 'client_account' },
       { label: 'Find client by offer reference', detail: 'Open a client’s transaction history across Hall7 and StepOne.', icon: 'search', to: '/dashboard/client-folder' },
       { label: 'Review sales agreements', detail: 'Open a transaction to review or sign its agreement.', icon: 'file-check', stage: 'sales_agreement' },
+      { label: 'Review finance access', detail: 'Approve or revoke Finance requests for full client details.', icon: 'shield-check', to: '/dashboard/administration#finance-access-requests' },
     ],
   },
   finance_officer: {

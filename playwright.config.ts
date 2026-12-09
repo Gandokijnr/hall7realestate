@@ -7,7 +7,7 @@ const fixtureURL = 'http://127.0.0.1:' + fixturePort
 
 export default defineConfig({
   testDir: 'tests/e2e',
-  use: { baseURL, channel: 'msedge' },
+  use: { baseURL, channel: process.env.ERP_E2E_CHANNEL || 'msedge' },
   webServer: [
     { command:'node tests/e2e/workspace-fixture.mjs',url:fixtureURL + '/health',
       env:{ ERP_E2E_FIXTURE_PORT:fixturePort },reuseExistingServer:false },

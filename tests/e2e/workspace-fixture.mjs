@@ -31,14 +31,24 @@ const users = {
   },
 }
 const timestamp = '2026-12-06T12:00:00Z'
+const customerId = '00000000-0000-4000-8000-000000000151'
 const sales = [
   { id:'00000000-0000-4000-8000-000000000111',reference_number:'TRX-2026-01',stage:'offer_letter',final_price:85000000,
-    standard_price:100000000,payment_status:'pending',created_at:timestamp,property_projects:{ name:'Oak Court',location:'Ibadan' } },
+    standard_price:100000000,approved_amount:85000000,payment_status:'pending',concession_status:'customer_accepted',
+    application_status:'reviewed',offer_status:'customer_accepted',agreement_status:'submitted',documentation_status:null,
+    customer_id:customerId,prospect_id:'00000000-0000-4000-8000-000000000161',advisor_id:'00000000-0000-4000-8000-000000000101',
+    project_id:'00000000-0000-4000-8000-000000000171',created_at:timestamp,property_projects:{ name:'Oak Court',location:'Ibadan' } },
   { id:'00000000-0000-4000-8000-000000000112',reference_number:'TRX-2026-02',stage:'concession',final_price:null,
-    standard_price:120000000,payment_status:'pending',created_at:timestamp,property_projects:{ name:'Step 1',location:'Ibadan' } },
+    standard_price:120000000,payment_status:'pending',customer_id:'00000000-0000-4000-8000-000000000152',
+    created_at:timestamp,property_projects:{ name:'Step 1',location:'Ibadan' } },
 ]
 const mapId = '00000000-0000-4000-8000-000000000180'
 const mapPath = sales[0].id + '/allocation.pdf'
+const offerId = '00000000-0000-4000-8000-000000000181'
+const paymentId = '00000000-0000-4000-8000-000000000182'
+const investmentId = '00000000-0000-4000-8000-000000000183'
+const agreementId = '00000000-0000-4000-8000-000000000184'
+const financeAccessRequests = []
 const mapPdf = await PDFDocument.create()
 mapPdf.addPage().drawText('Allocation map - Plot 20, Cedar Avenue')
 const mapBytes = Buffer.from(await mapPdf.save())
@@ -66,10 +76,84 @@ createServer(async (request,response) => {
   if (request.headers.apikey === 'local-testing-service-key') {
     if (url.pathname === '/rest/v1/property_allocation_maps') {
       return response.end(JSON.stringify(url.searchParams.get('transaction_id') === 'eq.' + sales[0].id
-        ? [{ id:mapId,file_path:mapPath }] : []))
+        ? [{ id:mapId,plot:'Plot 20',street:'Cedar Avenue',version:2,file_path:mapPath }] : []))
     }
     if (url.pathname === '/storage/v1/object/allocation-maps/' + mapPath) {
       return response.writeHead(200,{ 'content-type':'application/pdf' }).end(mapBytes)
+    }
+    if (url.pathname === '/rest/v1/customers') {
+      return response.end(JSON.stringify([{ id:customerId,full_name:'Tobi Lawal',email:'tobi@example.test',phone:'08011112222' }]))
+    }
+    if (url.pathname === '/rest/v1/prospects') {
+      return response.end(JSON.stringify([{
+        interested_unit:'Plot 20',area_sqm:500,property_type:'Land',payment_arrangement:'3 months',
+        lead_source:'Referral',proposed_amount:85000000,
+      }]))
+    }
+    if (url.pathname === '/rest/v1/profiles') {
+      return response.end(JSON.stringify([{ first_name:'Ada',last_name:'Adesina',email:'ada@example.test',phone:'08022223333' }]))
+    }
+    if (url.pathname === '/rest/v1/concession_requests') {
+      return response.end(JSON.stringify([{
+        id:'00000000-0000-4000-8000-000000000185',status:'customer_accepted',approved_amount:85000000,
+        proposed_amount:85000000,reason:'Early full commitment',hod_remarks:'Forwarded by HOD',
+        discount_amount:15000000,discount_percent:15,
+      }]))
+    }
+    if (url.pathname === '/rest/v1/application_forms') {
+      return response.end(JSON.stringify([]))
+    }
+    if (url.pathname === '/rest/v1/offer_letters') {
+      return response.end(JSON.stringify([{
+        id:offerId,offer_reference:'H7/ADMS/ADM/OFFER/12/2026/0001',version:1,customer_name:'Tobi Lawal',
+        customer_address:'14 Cedar Avenue',project_name:'Oak Court',interested_unit:'Plot 20',area_sqm:500,
+        agreed_price:85000000,payment_arrangement:'3 months',terms:'Standard terms',status:'customer_accepted',
+        issued_at:timestamp,acceptance_method:'customer_portal',signed_offer_path:null,property_type:'Land',
+        property_location:'Ibadan',unit_count:1,payment_account:null,signer_name:'Tobi Lawal',
+      }]))
+    }
+    if (url.pathname === '/rest/v1/payments') {
+      return response.end(JSON.stringify([{
+        id:paymentId,amount:45000000,payment_type:'installment',status:'verified',created_at:timestamp,
+        verified_at:timestamp,verification_remarks:null,evidence_path:null,
+        payment_receipts:[{ id:'00000000-0000-4000-8000-000000000186',receipt_number:'RCT-2026-0001' }],
+      }]))
+    }
+    if (url.pathname === '/rest/v1/sales_agreements') {
+      return response.end(JSON.stringify([{
+        id:agreementId,status:'admin_signed',version:1,admin_signed_at:timestamp,finance_signed_at:null,
+        admin_comments:'Admin verified',finance_comments:null,
+      }]))
+    }
+    if (url.pathname === '/rest/v1/document_versions') {
+      return response.end(JSON.stringify([{
+        snapshot:{
+          transaction:'TRX-2026-01',customer:'Tobi Lawal',address:'14 Cedar Avenue',project:'Oak Court',
+          unit:'Plot 20',property_type:'Land',price:85000000,initial_deposit:45000000,paid:45000000,
+          outstanding_balance:40000000,arrangement:'3 months',advisor:'Ada Adesina',
+        },
+      }]))
+    }
+    if (url.pathname === '/rest/v1/investment_documents') {
+      return response.end(JSON.stringify([{
+        id:investmentId,title:'Deed of Assignment',issued_at:timestamp,status:'issued',file_path:sales[0].id + '/deed.pdf',
+      }]))
+    }
+    if (url.pathname === '/rest/v1/finance_client_access_requests') {
+      let rows = [...financeAccessRequests]
+      if (url.searchParams.get('customer_id')) {
+        rows = rows.filter(row => url.searchParams.get('customer_id') === 'eq.' + row.customer_id)
+      }
+      if (url.searchParams.get('requested_by')) {
+        rows = rows.filter(row => url.searchParams.get('requested_by') === 'eq.' + row.requested_by)
+      }
+      if (url.searchParams.get('status')) {
+        rows = rows.filter(row => url.searchParams.get('status') === 'eq.' + row.status)
+      }
+      return response.end(JSON.stringify(rows))
+    }
+    if (url.pathname === '/rest/v1/audit_logs' || url.pathname === '/rest/v1/concession_negotiations') {
+      return response.end('[]')
     }
   }
   let id
@@ -78,6 +162,7 @@ createServer(async (request,response) => {
   } catch {}
   const profile = users[id]
   if (!profile) return response.writeHead(401).end('{}')
+  const email = profile.first_name.toLowerCase() + '@example.test'
   if (url.pathname === '/rest/v1/rpc/erp_register_portal_prospect' && profile.system_role === 'ia') {
     const { payload } = JSON.parse(Buffer.concat(await Array.fromAsync(request)).toString())
     return response.end(JSON.stringify({
@@ -85,11 +170,45 @@ createServer(async (request,response) => {
       portal:{ email:payload.email, fullName:payload.fullName, phone:payload.phone, status:'invite' },
     }))
   }
+  if (url.pathname === '/rest/v1/rpc/erp_request_finance_client_access' && profile.system_role === 'finance_officer') {
+    const { target_transaction, request_reason } = JSON.parse(Buffer.concat(await Array.fromAsync(request)).toString())
+    const reqItem = {
+      id:'00000000-0000-4000-8000-000000000191',
+      customer_id:customerId,
+      transaction_id:target_transaction,
+      requested_by:id,
+      reason:request_reason,
+      status:'pending',
+      review_remarks:null,
+      reviewed_at:null,
+      expires_at:null,
+      created_at:timestamp,
+      customers:{ id:customerId,full_name:'Tobi Lawal' },
+      property_transactions:{ id:sales[0].id,reference_number:sales[0].reference_number,stage:sales[0].stage,property_projects:sales[0].property_projects },
+      requester:{ id,first_name:profile.first_name,last_name:profile.last_name,email },
+      reviewer:null,
+    }
+    financeAccessRequests.splice(0, financeAccessRequests.length, reqItem)
+    return response.end(JSON.stringify({ id:reqItem.id, status:'pending' }))
+  }
+  if (url.pathname === '/rest/v1/rpc/erp_review_finance_client_access' && profile.system_role === 'admin_officer') {
+    const { request_id, decision, remarks, duration_hours } = JSON.parse(Buffer.concat(await Array.fromAsync(request)).toString())
+    const reqItem = financeAccessRequests.find(item => item.id === request_id)
+    if (!reqItem) return response.writeHead(404).end('{}')
+    const expiresAt = decision === 'approve'
+      ? new Date(Date.now() + (duration_hours ?? 24) * 3600_000).toISOString()
+      : decision === 'revoke' ? new Date().toISOString() : null
+    reqItem.status = decision === 'approve' ? 'approved' : decision === 'reject' ? 'rejected' : 'revoked'
+    reqItem.review_remarks = remarks ?? null
+    reqItem.reviewed_at = new Date().toISOString()
+    reqItem.expires_at = expiresAt
+    reqItem.reviewer = { id,first_name:profile.first_name,last_name:profile.last_name }
+    return response.end(JSON.stringify({ id:reqItem.id, status:reqItem.status, expiresAt }))
+  }
   if (url.pathname === '/rest/v1/rpc/erp_has_permission') return response.end(JSON.stringify(profile.system_role === 'admin_officer'))
   if (url.pathname === '/rest/v1/property_projects' && request.method === 'PATCH' && profile.system_role === 'admin_officer') {
     return response.end(JSON.stringify({ id:url.searchParams.get('id')?.replace(/^eq\./,'') }))
   }
-  const email = profile.first_name.toLowerCase() + '@example.test'
   if (url.pathname === '/auth/v1/user') {
     return response.end(JSON.stringify({ id,email,aud:'authenticated',role:'authenticated',email_confirmed_at:timestamp }))
   }

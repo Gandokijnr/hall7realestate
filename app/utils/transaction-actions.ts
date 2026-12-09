@@ -10,7 +10,7 @@ export interface TransactionDetail {
   }
   prospect: { interested_unit:string | null; area_sqm:number | null; property_type:string | null;
     lead_source?:string; proposed_amount?:number; payment_arrangement?:string | null } | null
-  identity: { full_name:string; phone:string; email:string | null } | null
+  identity: { full_name:string; phone?:string; email?:string | null } | null
   advisor: { first_name: string; last_name: string; email: string; phone: string | null } | null
   concession: { status:string; approved_amount:number | null; proposed_amount?:number; counteroffer_amount?:number
     counteroffer_token?:string; counteroffer_reply?:string; counteroffer_message?:string; reason?:string; hod_remarks?:string } | null
@@ -42,6 +42,29 @@ export interface TransactionDetail {
   balance: number | null
   clientFile:{ id:string; opened_at:string; reference:string | null } | null
   allocationMap?: { id:string; plot:string; street:string; version:number } | null
+  financeAccess?: {
+    hasFullAccess: boolean
+    expiresAt: string | null
+    latestRequest: {
+      id: string
+      status: 'pending' | 'approved' | 'rejected' | 'revoked'
+      reason: string
+      reviewRemarks: string | null
+      createdAt: string
+      reviewedAt: string | null
+      expiresAt: string | null
+    } | null
+  }
+  financeAccessRequests?: {
+    id: string
+    status: 'pending' | 'approved' | 'rejected' | 'revoked'
+    reason: string
+    reviewRemarks: string | null
+    createdAt: string
+    reviewedAt: string | null
+    expiresAt: string | null
+    requesterName: string
+  }[]
 }
 
 interface Action {
