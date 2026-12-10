@@ -57,10 +57,23 @@ export default defineEventHandler(async (event) => {
     : saveKyc
     ? await client.rpc('erp_save_application_kyc', { target:sale.id, command, payload:{ ...payload, applicationDraft } })
     : await client.rpc('erp_sales_action', { target: sale.id, command, payload })
-  if (error) throw createError({ statusCode: error.code === '42501' ? 403 : error.code === '22023' ? 400 : 409,
-    statusMessage:'Action rejected for this transaction',
-    data:['P0001','22023'].includes(error.code) ? { detail:command === 'record_approved_price_acceptance'
+  if (error) {
+    const authorizationDetails: Record<string, string> = {
+      'Transaction access denied': 'This signed-in account does not have access to the transaction.',
+      'Only the customer can perform this action': 'Sign in with the customer account linked to this transaction.',
+      'Only the client can sign their offer letter': 'Sign in with the client account linked to this offer.',
+    }
+    if (error.code === '42501') {
+      console.warn('[transaction action] authorization rejected', { command, reason:error.message })
+    }
+    const detail = command === 'record_approved_price_acceptance'
       ? 'Check that the price has final approval and record how the client accepted it.'
-      : error.message } : undefined })
+      : error.code === '42501' ? authorizationDetails[error.message] : error.message
+    throw createError({
+      statusCode: error.code === '42501' ? 403 : error.code === '22023' ? 400 : 409,
+      statusMessage:'Action rejected for this transaction',
+      data:['P0001','22023'].includes(error.code) || detail ? { detail } : undefined,
+    })
+  }
   return { ok: true, ...data }
 })
