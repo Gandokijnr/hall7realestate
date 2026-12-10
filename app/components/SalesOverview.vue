@@ -203,7 +203,7 @@ function filter() {
       <button v-if="auth.role === 'director'" type="button" :class="filterButton" :aria-pressed="counteroffers" @click="toggleCounteroffers">
         {{ counteroffers ? 'Show all transactions' : 'Find concessions to counter' }}
       </button>
-      <div class="flex gap-1 rounded-lg border border-[#deebe3] bg-[#f3f7f4] p-1" role="group" aria-label="Transaction view">
+      <div v-if="!finance" class="flex gap-1 rounded-lg border border-[#deebe3] bg-[#f3f7f4] p-1" role="group" aria-label="Transaction view">
         <button type="button" :class="viewButton" :aria-pressed="!pipeline" @click="pipeline = false">
           <UIcon class="size-4" name="i-lucide-list" aria-hidden="true" /> Table
         </button>
@@ -213,7 +213,7 @@ function filter() {
       </div>
     </div>
     <form class="flex flex-wrap items-end gap-3 rounded-lg bg-[#f3f7f4] p-3 [&>label]:min-w-0 @max-[40rem]:[&>label]:basis-full" @submit.prevent="filter">
-      <label>Stage
+      <label v-if="!finance">Stage
         <select v-model="stage" @change="page = 1; counteroffers = false">
           <option value="">All stages</option>
           <option v-for="(name, key) in stages" :key="key" :value="key">{{ name }}</option>
@@ -226,7 +226,7 @@ function filter() {
     <p v-if="counteroffers || stage" class="text-sm text-[#435c50]">
       {{ counteroffers ? 'Showing concessions for Director review and counteroffers awaiting a response.' : 'Showing stage: ' + stages[stage as Stage] }}
     </p>
-    <details v-if="data && auth.isStaff">
+    <details v-if="data && auth.isStaff && !finance">
       <summary :class="disclosure">View sales by stage</summary>
       <div class="mt-2.5 flex flex-wrap gap-1 rounded-lg border border-[#deebe3] bg-[#f3f7f4] p-1">
         <button v-for="(name,key) in stages" :key="key" type="button" :class="viewButton" :aria-pressed="stage === key"

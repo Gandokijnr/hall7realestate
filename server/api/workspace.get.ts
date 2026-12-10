@@ -7,6 +7,7 @@ type WorkspaceSale = Pick<Database['public']['Tables']['property_transactions'][
   & {
     property_projects: { name:string; location:string } | null
     approved_amount?: number | null
+    customer_id?: string
     customers?: { full_name:string } | null
   }
 
@@ -23,6 +24,9 @@ export default defineEventHandler(async (event) => {
   if (!input.success) throw createError({ statusCode: 400, statusMessage: 'Invalid transaction filter' })
   const { stage, page, search, counteroffers } = input.data
   if (counteroffers && ctx.role !== 'director') throw createError({ statusCode: 403 })
+  if (ctx.role === 'finance_officer' && stage && !['payment','sales_agreement'].includes(stage)) {
+    throw createError({ statusCode:403,statusMessage:'Finance may only filter payment and agreement work queues' })
+  }
   const client = await getUserClient(event)
   if (ctx.role === 'customer') {
     const { error } = await client.rpc('erp_link_customer')
@@ -30,7 +34,7 @@ export default defineEventHandler(async (event) => {
   }
   const transactionFields = 'id,reference_number,stage,standard_price,final_price,payment_status,concession_status,created_at,property_projects(name,location)'
   const fields = ctx.role === 'finance_officer'
-    ? transactionFields + ',approved_amount,customers(full_name)'
+    ? transactionFields + ',customer_id,approved_amount'
     : transactionFields
   let sales = client.from('property_transactions').select(fields, { count: 'exact' })
   if (counteroffers) sales = sales.in('concession_status', ['pending_director_approval', 'counteroffer_proposed'])
@@ -39,11 +43,12 @@ export default defineEventHandler(async (event) => {
   let unreadQuery = client.from('notifications').select('id,title,body,link,is_read,created_at')
     .eq('user_id',ctx.userId).eq('is_read',false)
   if (ctx.role === 'customer') unreadQuery = unreadQuery.or('entity.is.null,entity.neq.internal_memo')
+  const stageCounts = ctx.role === 'finance_officer' ? Promise.resolve(null) : client.rpc('erp_workspace_counts')
   const [transactions, notifications, counts, metrics, unread] = await Promise.all([
     sales.order('created_at', { ascending: false }).order('id').range((page - 1) * 20, page * 20 - 1)
       .overrideTypes<WorkspaceSale[], { merge:false }>(),
     client.rpc('erp_workspace_notifications'),
-    client.rpc('erp_workspace_counts'),
+    stageCounts,
     ctx.role === 'customer' ? null : client.rpc('erp_operational_metrics'),
     unreadQuery.order('created_at',{ ascending:false }).order('id',{ ascending:false }).limit(8),
   ])
@@ -51,10 +56,19 @@ export default defineEventHandler(async (event) => {
     ? await client.from('notifications').select('id,title,body,link,is_read,created_at').eq('user_id',ctx.userId)
       .order('created_at',{ ascending:false }).limit(8)
     : notifications
-  if (transactions.error || latestNotifications.error || counts.error || metrics?.error) {
+  if (transactions.error || latestNotifications.error || counts?.error || metrics?.error) {
     throw createError({ statusCode: 500, statusMessage: 'Workspace could not be loaded' })
   }
   const salesData = transactions.data ?? []
+  let financeNames = new Map<string,string>()
+  if (ctx.role === 'finance_officer' && salesData.length) {
+    const customerIds = [...new Set(salesData.flatMap(sale => sale.customer_id ? [sale.customer_id] : []))]
+    if (customerIds.length) {
+      const { data:customers,error } = await adminClient(event).from('customers').select('id,full_name').in('id',customerIds)
+      if (error) throw createError({ statusCode:500,statusMessage:'Finance workspace identities could not be loaded' })
+      financeNames = new Map(customers.map(customer => [customer.id,customer.full_name]))
+    }
+  }
   const maps = ctx.role === 'customer' && salesData.length
     ? await client.rpc('erp_client_allocation_map_transactions', { transaction_ids:salesData.map(sale => sale.id) })
     : null
@@ -69,8 +83,13 @@ export default defineEventHandler(async (event) => {
   const unreadNotifications = [...unreadById.values()]
     .sort((left,right) => Date.parse(right.created_at) - Date.parse(left.created_at) || right.id.localeCompare(left.id))
     .slice(0,8)
-  return { transactions: ctx.role === 'customer'
+  const workspaceSales = ctx.role === 'customer'
     ? salesData.map(sale => ({ ...sale,hasAllocationMap:salesWithMaps.has(sale.id) }))
-    : salesData, total: transactions.count ?? 0, notifications: recentNotifications,
-    unreadNotifications, counts: counts.data, metrics: metrics?.data }
+    : ctx.role === 'finance_officer'
+      ? salesData.map(({ customer_id,...sale }) => ({
+        ...sale,customers:{ full_name:financeNames.get(customer_id ?? '') ?? '' },
+      }))
+      : salesData
+  return { transactions:workspaceSales,total:transactions.count ?? 0,notifications:recentNotifications,
+    unreadNotifications,counts:counts?.data ?? {},metrics:metrics?.data }
 })

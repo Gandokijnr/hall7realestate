@@ -217,11 +217,14 @@ createServer(async (request,response) => {
   }
   if (url.pathname === '/rest/v1/property_transactions') {
     const record = url.searchParams.get('id')
-    if (record) return response.end(JSON.stringify(sales.filter(sale => record === 'eq.' + sale.id)))
-    if (profile.system_role === 'finance_officer' && url.searchParams.get('select')?.includes('customers(full_name)')) {
+    if (record) {
+      const selected = sales.filter(sale => record === 'eq.' + sale.id)
+      return response.end(JSON.stringify(profile.system_role === 'finance_officer'
+        ? selected.filter(sale => sale.id === sales[0].id) : selected))
+    }
+    if (profile.system_role === 'finance_officer' && url.searchParams.get('select')?.includes('customer_id')) {
       const financeSales = [
-        { ...sales[0], customers:{ full_name:'Tobi Lawal' }, approved_amount:85000000 },
-        { ...sales[1], stage:'prospect', customers:{ full_name:'Amaka Obi' }, approved_amount:null },
+        { ...sales[0], approved_amount:85000000 },
       ].filter(sale => !url.searchParams.has('stage') || url.searchParams.get('stage') === 'eq.' + sale.stage)
       response.setHeader('content-range',financeSales.length ? '0-' + (financeSales.length - 1) + '/' + financeSales.length : '*/0')
       return response.end(JSON.stringify(financeSales))

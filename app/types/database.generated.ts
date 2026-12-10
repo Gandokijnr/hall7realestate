@@ -716,6 +716,29 @@ export type Database = {
           { foreignKeyName: "investment_documents_transaction_id_fkey"; columns: ["transaction_id"]; isOneToOne: false; referencedRelation: "property_transactions"; referencedColumns: ["id"] },
         ]
       }
+      memo_message_attachments: {
+        Row: {
+          id: string
+          message_id: string
+          storage_path: string
+          media_type: string
+        }
+        Insert: {
+          id?: string
+          message_id: string
+          storage_path: string
+          media_type: string
+        }
+        Update: {
+          id?: string
+          message_id?: string
+          storage_path?: string
+          media_type?: string
+        }
+        Relationships: [
+          { foreignKeyName: "memo_message_attachments_message_id_fkey"; columns: ["message_id"]; isOneToOne: false; referencedRelation: "memo_messages"; referencedColumns: ["id"] },
+        ]
+      }
       memo_messages: {
         Row: {
           id: string
@@ -1519,6 +1542,7 @@ export type Database = {
       erp_client_allocation_map_transactions: { Args: { transaction_ids: (string)[] }; Returns: { transaction_id: string }[] }
       erp_client_folder: { Args: { client_number: string }; Returns: Json }
       erp_concession: { Args: { target: string; command: string; payload: Json }; Returns: string }
+      erp_finance_can_read_sale: { Args: { target_transaction: string; target_customer: string }; Returns: boolean }
       erp_finance_has_client_access: { Args: { target_customer: string; viewer: string }; Returns: boolean }
       erp_has_permission: { Args: { permission_key: string }; Returns: boolean }
       erp_link_customer: { Args: Record<never, never>; Returns: undefined }
@@ -1540,7 +1564,7 @@ export type Database = {
       erp_sales_action: { Args: { target: string; command: string; payload: Json }; Returns: Json }
       erp_save_application_draft: { Args: { target: string; payload: Json }; Returns: Json }
       erp_save_application_kyc: { Args: { target: string; command: string; payload: Json }; Returns: Json }
-      erp_send_memo: { Args: { to_user: string; thread: string; title: string; message: string }; Returns: string }
+      erp_send_memo: { Args: { to_users: (string)[]; thread: string; title: string; message: string; attachments: (string)[] }; Returns: (string)[] }
       erp_set_offer_bank: { Args: { bank_name: string; account_name: string; account_number: string }; Returns: undefined }
       erp_set_payment_policy: { Args: { policy: string }; Returns: undefined }
       erp_set_supervisor: { Args: { advisor: string; manager: string }; Returns: undefined }

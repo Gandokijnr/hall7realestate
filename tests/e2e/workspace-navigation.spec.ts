@@ -125,18 +125,21 @@ test('each department has shortcuts for its work and shortcuts open the matching
   await expect(page.getByText('Showing stage: Payment')).toHaveCount(0)
 })
 
-test('Finance can see who is registered and the expected payment and approved discount per customer', async ({ page,baseURL }) => {
-  await signInFixture(page,baseURL!,'finance')
+test('Finance sees only payment-related client summaries, not prospect lists or stage browsing', async ({ page,baseURL,request }) => {
+  const token = await signInFixture(page,baseURL!,'finance')
   await page.goto('/dashboard/finance')
   const transactions = page.getByRole('region',{ name:'Transactions' })
   const agreed = transactions.getByRole('row').filter({ hasText:'Tobi Lawal' })
   await expect(agreed).toContainText('₦85,000,000.00')
   await expect(agreed).toContainText('₦15,000,000.00')
   const prospect = transactions.getByRole('row').filter({ hasText:'Amaka Obi' })
-  await expect(prospect).toContainText('Pending agreement')
-  await page.getByRole('button',{ name:/View registered prospects/ }).click()
-  await expect(prospect).toBeVisible()
-  await expect(agreed).toHaveCount(0)
+  await expect(prospect).toHaveCount(0)
+  await expect(page.getByRole('region',{ name:'Quick actions' }).getByText('View registered prospects',{ exact:true }))
+    .toHaveCount(0)
+  await expect(transactions.getByText('View sales by stage',{ exact:true })).toHaveCount(0)
+  await expect(transactions.getByLabel('Stage')).toHaveCount(0)
+  const prospectFilter = await request.get('/api/workspace?stage=prospect',{ headers:{ Authorization:'Bearer ' + token } })
+  expect(prospectFilter.status()).toBe(403)
 })
 
 test('a workspace tab opens while its data request is still pending', async ({ page,baseURL }) => {

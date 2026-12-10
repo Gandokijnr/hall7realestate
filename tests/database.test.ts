@@ -69,6 +69,41 @@ beforeAll(async () => {
 
 afterAll(async () => { await db.close() })
 
+test('memo messages can attach only media uploaded by their sender', async () => {
+  const path = ids.ia + '/00000000-0000-4000-8000-000000000001.webp'
+  await db.query('INSERT INTO storage.objects(bucket_id,name) VALUES($1,$2)',['internal-memo-media',path])
+  const sent = await execute('ia','SELECT erp_send_memo($1,$2,$3,$4,$5) AS id',[
+    [ids.another,ids.finance_officer],null,'Shared picture','',[path],
+  ])
+  expect((sent.rows[0] as { id:string[] }).id).toHaveLength(2)
+  const threads = (await db.query<{ id:string }>('SELECT id FROM memo_threads WHERE subject=$1 ORDER BY recipient_id',['Shared picture']))
+    .rows.map(row => row.id)
+  expect(threads).toHaveLength(2)
+  expect((await db.query(`
+    SELECT a.media_type,a.storage_path,m.body FROM memo_message_attachments a
+    JOIN memo_messages m ON m.id=a.message_id JOIN memo_threads t ON t.id=m.thread_id
+    WHERE t.id=ANY($1::uuid[])
+  `,[threads])).rows).toHaveLength(2)
+  expect((await execute('another','SELECT storage_path FROM memo_message_attachments')).rows)
+    .toEqual([{ storage_path:path }])
+  expect((await execute('finance_officer','SELECT storage_path FROM memo_message_attachments')).rows)
+    .toEqual([{ storage_path:path }])
+  expect((await execute('hod','SELECT storage_path FROM memo_message_attachments')).rows).toHaveLength(0)
+  await expect(execute('hod','SELECT erp_send_memo($1,$2,$3,$4,$5)',[
+    [ids.another],null,'Forged upload','',[path],
+  ])).rejects.toThrow('Invalid memo attachment')
+  await expect(execute('ia','SELECT erp_send_memo($1,$2,$3,$4,$5)',[
+    [ids.another],null,'Empty message','',[],
+  ])).rejects.toThrow('Invalid memo content')
+  await db.query('DELETE FROM memo_message_attachments WHERE storage_path=$1',[path])
+  for (const thread of threads) {
+    await db.query('DELETE FROM memo_messages WHERE thread_id=$1',[thread])
+    await db.query("DELETE FROM notifications WHERE entity='internal_memo' AND entity_id=$1",[thread])
+    await db.query('DELETE FROM memo_threads WHERE id=$1',[thread])
+  }
+  await db.query('DELETE FROM storage.objects WHERE name=$1',[path])
+})
+
 test('client portal registration links a verified signup to the same prospect transaction', async () => {
   const payload = {
     projectId:project, fullName:'Portal Prospect', phone:'08057770999',
@@ -102,14 +137,15 @@ test('enforces ownership and rejects direct stage writes', async () => {
   await expect(action('legal_officer','investment_issue')).rejects.toThrow()
 })
 
-test('only the IA registers a lead and its supervising HOD, Administration and Director can see it', async () => {
+test('only the IA registers a lead; Finance cannot see transaction details before payment', async () => {
   await expect(execute('admin_officer','SELECT erp_register_prospect($1)',[{}])).rejects.toThrow()
-  for (const viewer of ['ia','hod','admin_officer','director','finance_officer']) {
+  for (const viewer of ['ia','hod','admin_officer','director']) {
     expect((await execute(viewer,'SELECT id FROM property_transactions WHERE id=$1',[sale])).rows).toHaveLength(1)
   }
-  expect((await execute('finance_officer',
-    'SELECT c.full_name,t.standard_price,t.final_price,t.approved_amount FROM property_transactions t JOIN customers c ON c.id=t.customer_id WHERE t.id=$1',
-    [sale])).rows).toEqual([{ full_name:'Customer Example',standard_price:'100.00',final_price:null,approved_amount:null }])
+  expect((await execute('finance_officer','SELECT id FROM property_transactions WHERE id=$1',[sale])).rows).toHaveLength(0)
+  await expect(execute('finance_officer','SELECT erp_request_finance_client_access($1,$2)',[
+    sale,'Requesting details before payment',
+  ])).rejects.toThrow('Payment evidence is required')
   const { rows } = await db.query('SELECT user_id FROM notifications WHERE entity_id=$1 AND title=$2',[sale,'New prospect registered'])
   expect(rows).toEqual(expect.arrayContaining(['hod','admin_officer','director'].map(role => ({ user_id:ids[role] }))))
   expect(rows).not.toContainEqual({ user_id:ids.another })
@@ -415,6 +451,7 @@ test('an application submitted by the customer enables offer issuance and verifi
   const path = sale+'/'+ids.customer+'/evidence.webp'
   await db.query("INSERT INTO storage.objects VALUES('payment-evidence',$1)",[path])
   await action('customer','payment_submit',{ path, amount:'30.00', paymentType:'installment' })
+  expect((await execute('finance_officer','SELECT id FROM property_transactions WHERE id=$1',[sale])).rows).toHaveLength(1)
   const rejected = (await db.query<{ id:string }>('SELECT id FROM payments WHERE evidence_path=$1',[path])).rows[0]!.id
   await expect(action('ia','payment_reject',{ recordId:rejected,comment:'Wrong transfer reference' })).rejects.toThrow()
   await expect(action('finance_officer','payment_reject',{ recordId:rejected })).rejects.toThrow('Enter a reason')
@@ -425,11 +462,15 @@ test('an application submitted by the customer enables offer issuance and verifi
   expect((await db.query('SELECT id FROM payment_receipts WHERE payment_id=$1',[rejected])).rows).toHaveLength(0)
   expect((await db.query("SELECT user_id FROM notifications WHERE entity_id=$1 AND title='Payment evidence rejected'",[sale])).rows)
     .toEqual(expect.arrayContaining([{ user_id:ids.customer },{ user_id:ids.ia },{ user_id:ids.admin_officer }]))
+  expect((await execute('finance_officer','SELECT id FROM property_transactions WHERE id=$1',[sale])).rows).toHaveLength(0)
   await action('customer','payment_submit',{ path, amount:'40.00', paymentType:'installment' })
   payment = (await db.query<{ id:string }>("SELECT id FROM payments WHERE transaction_id=$1 AND status='pending'",[sale])).rows[0]!.id
+  expect((await execute('finance_officer','SELECT id FROM property_transactions WHERE id=$1',[sale])).rows).toHaveLength(1)
   await expect(action('ia','payment_verify',{ recordId:payment })).rejects.toThrow()
   await action('finance_officer','payment_verify',{ recordId:payment })
   await action('finance_officer','payment_verify',{ recordId:payment })
+  expect((await execute('finance_officer','SELECT id FROM property_transactions WHERE id=$1',[sale])).rows).toHaveLength(1)
+  expect((await execute('finance_officer','SELECT id FROM customers WHERE id=$1',[ids.customer])).rows).toHaveLength(0)
   expect((await db.query('SELECT stage FROM property_transactions WHERE id=$1',[sale])).rows).toEqual([{ stage:'client_account' }])
   await expect(action('ia','agreement_submit')).rejects.toThrow()
   expect((await db.query('SELECT * FROM payment_receipts')).rows).toHaveLength(1)
@@ -590,19 +631,18 @@ test('staff can send and reply to private memos across departments', async () =>
     { id:ids.finance_officer,name:'finance_officer',role:'finance_officer' },
   ]))
   expect(directory.rows.some(row => (row as { id:string }).id === ids.customer)).toBe(false)
-  const send = (role:string,recipient:string|null,thread:string|null,subject:string|null,message:string) =>
-    execute(role,'SELECT erp_send_memo($1,$2,$3,$4) AS id',[recipient,thread,subject,message])
-  await expect(send('customer',ids.finance_officer,null,'Test','Hello')).rejects.toThrow('Staff access required')
-  await expect(send('admin_officer',ids.customer,null,'Test','Hello')).rejects.toThrow('Recipient is unavailable')
-  await expect(send('admin_officer',ids.finance_officer,null,'Test',' \n\t ')).rejects.toThrow('Invalid memo text')
-  const result = await send('admin_officer',ids.finance_officer,null,'Review receipt','Please check the receipt.')
-  const id = (result.rows[0] as { id:string }).id
-  await db.exec('DROP FUNCTION public.erp_send_memo(uuid,uuid,text,text)')
+  const send = (role:string,recipients:string[],thread:string|null,subject:string|null,message:string) =>
+    execute(role,'SELECT erp_send_memo($1,$2,$3,$4,$5) AS id',[recipients,thread,subject,message,[]])
+  await expect(send('customer',[ids.finance_officer],null,'Test','Hello')).rejects.toThrow('Staff access required')
+  await expect(send('admin_officer',[ids.customer],null,'Test','Hello')).rejects.toThrow('Recipient is unavailable')
+  await expect(send('admin_officer',[ids.finance_officer],null,'Test',' \n\t ')).rejects.toThrow('Invalid memo content')
+  const result = await send('admin_officer',[ids.finance_officer],null,'Review receipt','Please check the receipt.')
+  const id = (result.rows[0] as { id:string[] }).id[0]!
   const memoMigration = new URL('../supabase/migrations/20261206001400_internal_memos.sql',import.meta.url)
   await db.exec(await readFile(memoMigration,'utf8'))
   const financeInbox = await execute('finance_officer','SELECT id,subject,unread FROM erp_memo_inbox(1)')
   expect(financeInbox.rows).toEqual([{ id,subject:'Review receipt',unread:1 }])
-  await expect(send('super_admin',null,id,null,'Read it')).rejects.toThrow('Conversation not available')
+  await expect(send('super_admin',[],id,null,'Read it')).rejects.toThrow('Conversation not available')
   expect((await execute('super_admin','SELECT id FROM erp_memo_thread($1)',[id])).rows).toHaveLength(0)
   expect((await execute('customer','SELECT * FROM erp_memo_directory()')).rows).toHaveLength(0)
   expect((await execute('director','SELECT body FROM memo_messages WHERE thread_id=$1',[id])).rows).toHaveLength(0)
@@ -610,7 +650,7 @@ test('staff can send and reply to private memos across departments', async () =>
   await expect(execute('finance_officer','UPDATE memo_messages SET body=$2 WHERE thread_id=$1',[id,'Changed'])).rejects.toThrow()
   await execute('finance_officer',"UPDATE notifications SET is_read=true WHERE entity='internal_memo' AND entity_id=$1",[id])
   expect((await execute('finance_officer','SELECT unread FROM erp_memo_inbox(1)')).rows).toEqual([{ unread:0 }])
-  await send('finance_officer',ids.ia,id,null,'Receipt verified.')
+  await send('finance_officer',[],id,null,'Receipt verified.')
   expect((await execute('admin_officer','SELECT sender_id,body FROM memo_messages WHERE thread_id=$1 ORDER BY created_at',[id])).rows)
     .toEqual([
       { sender_id:ids.admin_officer,body:'Please check the receipt.' },
@@ -621,7 +661,7 @@ test('staff can send and reply to private memos across departments', async () =>
   try {
     expect((await execute('finance_officer','SELECT body FROM memo_messages WHERE thread_id=$1',[id])).rows).toHaveLength(0)
     expect((await execute('finance_officer',"SELECT id FROM notifications WHERE entity='internal_memo' AND entity_id=$1",[id])).rows).toHaveLength(0)
-    await expect(send('admin_officer',null,id,null,'Follow up')).rejects.toThrow('Recipient is unavailable')
+    await expect(send('admin_officer',[],id,null,'Follow up')).rejects.toThrow('Recipient is unavailable')
   } finally {
     await execute('super_admin','SELECT erp_assign_role($1,$2)',[ids.finance_officer,'finance_officer'])
   }
@@ -632,9 +672,9 @@ test('each staff role can choose a colleague and start a memo', async () => {
     const recipient = sender === 'finance_officer' ? 'admin_officer' : 'finance_officer'
     const directory = await execute(sender,'SELECT id FROM erp_memo_directory()')
     expect(directory.rows).toContainEqual({ id:ids[recipient] })
-    const created = await execute(sender,'SELECT erp_send_memo($1,NULL,$2,$3) AS id',
-      [ids[recipient],'Cross-department note','Message for the selected colleague.'])
-    const thread = (created.rows[0] as { id:string }).id
+    const created = await execute(sender,'SELECT erp_send_memo($1,NULL,$2,$3,$4) AS id',
+      [[ids[recipient]],'Cross-department note','Message for the selected colleague.',[]])
+    const thread = (created.rows[0] as { id:string[] }).id[0]!
     const result = await execute(recipient,'SELECT created_by,recipient_id FROM memo_threads WHERE id=$1',[thread])
     expect(result.rows).toEqual([{ created_by:ids[sender],recipient_id:ids[recipient] }])
   }
