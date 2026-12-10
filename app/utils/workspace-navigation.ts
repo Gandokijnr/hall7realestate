@@ -30,9 +30,9 @@ export function workspaceNavigation(role: RoleKey): MenuSection[] {
   if (role === 'ia') {
     work.push({ label: 'Register a prospect', to: '/dashboard/marketing-sales/register', icon: 'i-lucide-user-round-plus' })
   }
-  if (['project_officer','admin_officer','super_admin'].includes(role)) {
+  if (role === 'project_officer') {
     work.push({ label: 'Paid prospects', to: '/dashboard/construction', icon: 'i-lucide-hard-hat' })
-  } else if (['coo','director','ia'].includes(role)) {
+  } else {
     work.push({ label: 'Construction tracking', to: '/dashboard/construction', icon: 'i-lucide-hard-hat' })
   }
   if (['ia','hod','admin_officer','director','coo','super_admin'].includes(role)) {

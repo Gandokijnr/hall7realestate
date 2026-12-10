@@ -250,7 +250,7 @@ const applicationPreview = ref<HTMLDialogElement>()
 const applicationPreviewUrl = ref('')
 const previewLoading = ref(false)
 const previewError = ref('')
-const previewTitles = { application:'Saved application preview', offer:'Offer letter preview', signed_offer:'Signed offer copy preview', allocation_map:'Allocation map preview', payment:'Transaction receipt preview', receipt:'Company receipt preview' }
+const previewTitles = { application:'Saved application preview', offer:'Offer letter preview', signed_offer:'Signed offer copy preview', agreement:'Sales agreement preview', allocation_map:'Allocation map preview', payment:'Transaction receipt preview', receipt:'Company receipt preview' }
 const previewIsImage = ref(false)
 const previewKind = ref<keyof typeof previewTitles>('application')
 const previewRecordId = ref('')
@@ -392,20 +392,6 @@ async function previewDocument(kind: keyof typeof previewTitles, recordId: strin
     previewError.value = 'The document could not be previewed.'
   } finally {
     previewLoading.value = false
-  }
-}
-
-async function downloadPdf(kind: string, recordId: string) {
-  try {
-    const pdf = await pdfFile(kind,recordId)
-    const url = URL.createObjectURL(pdf)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = kind + '.pdf'
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
-  } catch {
-    feedback.value = 'The PDF could not be downloaded.'
   }
 }
 
@@ -809,7 +795,7 @@ function label(value: string) {
       <p v-if="['submitted','admin_signed','finance_signed'].includes(data.agreement.status)">Administration and Finance must both sign this version.</p>
       <p v-if="data.agreement.admin_comments">Administration comments · {{ data.agreement.admin_comments }}</p>
       <p v-if="data.agreement.finance_comments">Finance comments · {{ data.agreement.finance_comments }}</p>
-      <div><button :class="primaryButton" type="button" @click="downloadPdf('agreement', data.agreement.id)">Download agreement PDF</button></div>
+      <div><button :class="primaryButton" type="button" :disabled="previewLoading" @click="previewDocument('agreement',data.agreement.id)">Preview sales agreement</button></div>
     </section>
 
     <section v-if="data.documents.length" id="transaction-documents" :class="panel" class="scroll-mt-20">

@@ -82,6 +82,7 @@ test('Project Department updates a paid prospect stage and Admin sees it read-on
     total:1,page:1,records:[{
       id:recordId,current_milestone_id:currentStageId,property_type:'House',property_unit:'Unit 7',updated_at:'2026-12-10',
       customers:{full_name:'Amaka Obi'},client_accounts:{account_number:'H7-00000000010'},
+      property_transactions:{reference_number:'TRX-PROJECT-001'},
       property_projects:{name:'Oak Court',location:'Ibadan'},
       milestones:[{id:stageId,name:'Foundation',sequence:1},{id:nextStageId,name:'Roofing',sequence:2}],
     }],
@@ -108,6 +109,16 @@ test('Project Department updates a paid prospect stage and Admin sees it read-on
   await expect(page.getByText('Roofing')).toBeVisible()
   await expect(page.getByRole('combobox',{ name:/Current stage/ })).toHaveCount(0)
   expect(hydrationWarnings).toEqual([])
+
+  await signInFixture(page,baseURL!,'finance')
+  await page.goto('/dashboard/construction')
+  await expect(page.getByRole('heading',{ name:'Construction tracking' })).toBeVisible()
+  await expect(page.getByRole('navigation',{ name:'Workspace navigation' }).getByRole('link',{ name:'Construction tracking' }))
+    .toHaveAttribute('aria-current','page')
+  await expect(page.getByText('TRX-PROJECT-001')).toBeVisible()
+  await expect(page.getByText('Roofing')).toBeVisible()
+  await expect(page.getByText('Amaka Obi')).toHaveCount(0)
+  await expect(page.getByRole('combobox',{ name:/Current stage/ })).toHaveCount(0)
 })
 
 test('a client can find and preview their allocation map from My properties', async ({ page,baseURL,request }) => {
@@ -155,6 +166,8 @@ test('each department has shortcuts for its work and shortcuts open the matching
     await signInFixture(page,baseURL!,role)
     await page.goto('/dashboard/' + section)
     await expect(shortcuts.getByText(action,{ exact:true })).toBeVisible()
+    await expect(page.getByRole('navigation',{ name:'Workspace navigation' }).getByRole('link',{ name:'Construction tracking' }))
+      .toBeVisible()
   }
 
   await signInFixture(page,baseURL!,'finance')
@@ -501,6 +514,9 @@ test('the Director can counter, approve the agreed price, and hand off the appli
 test('Finance sees only finance details until Administration approves full client access', async ({ page,baseURL,request }) => {
   const id = '00000000-0000-4000-8000-000000000111'
   const financeToken = await signInFixture(page,baseURL!,'finance')
+  await page.route(url => url.pathname === '/api/transactions/' + id + '/pdf',route => route.fulfill({
+    contentType:'application/pdf',body:Buffer.from('%PDF-1.4 test agreement preview'),
+  }))
   await page.goto('/transactions/' + id)
 
   // Restricted view: financial details visible, non-financial client/investment details hidden
@@ -511,6 +527,8 @@ test('Finance sees only finance details until Administration approves full clien
   await expect(page.getByText('Outstanding · ₦40,000,000.00')).toBeVisible()
   await expect(page.getByRole('heading',{ name:'Payment history' })).toBeVisible()
   await expect(page.getByRole('heading',{ name:'Sales agreement' })).toBeVisible()
+  await expect(page.getByRole('button',{ name:'Preview sales agreement' })).toBeVisible()
+  await expect(page.getByRole('button',{ name:'Download agreement PDF' })).toHaveCount(0)
   await expect(page.getByText('08011112222')).toHaveCount(0)
   await expect(page.getByText('tobi@example.test')).toHaveCount(0)
   await expect(page.getByText('Ada Adesina')).toHaveCount(0)
@@ -518,6 +536,13 @@ test('Finance sees only finance details until Administration approves full clien
   await expect(page.getByText('Deed of Assignment')).toHaveCount(0)
   await expect(page.getByRole('button',{ name:'Preview offer letter' })).toHaveCount(0)
   await expect(page.getByText('14 Cedar Avenue')).toHaveCount(0)
+  const agreementPdf = page.waitForRequest(request => new URL(request.url()).pathname === '/api/transactions/' + id + '/pdf')
+  await page.getByRole('button',{ name:'Preview sales agreement' }).click()
+  expect(new URL((await agreementPdf).url()).searchParams.get('kind')).toBe('agreement')
+  const agreementPreview = page.getByRole('dialog',{ name:'Sales agreement preview' })
+  await expect(agreementPreview).toBeVisible()
+  await expect(agreementPreview.locator('iframe')).toHaveAttribute('src',/^blob:/)
+  await agreementPreview.getByRole('button',{ name:'Close preview' }).click()
 
   // Restricted Finance is also blocked from non-finance document & PDF endpoints
   const blockedDoc = await request.get('/api/transactions/' + id + '/document?kind=investment&recordId=00000000-0000-4000-8000-000000000183',{
