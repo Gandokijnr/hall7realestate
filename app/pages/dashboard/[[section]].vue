@@ -8,6 +8,7 @@ const sections: Record<string, { name: string; roles: string[] }> = {
   finance: { name: 'Finance', roles: ['finance_officer'] },
   legal: { name: 'Legal', roles: ['legal_officer'] },
   management: { name: 'Management', roles: ['director', 'coo'] },
+  construction: { name: 'Construction tracking', roles: ['project_officer', 'admin_officer', 'coo', 'director', 'ia', 'super_admin'] },
 }
 const section = sections[String(route.params.section)]
 if (!section) throw createError({ statusCode: 404 })

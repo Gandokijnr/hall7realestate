@@ -66,6 +66,7 @@ const metricKeys = computed(() => ({
   director: ['director_queue','counteroffers_awaiting_reply','approved_concessions','rejected_concessions','proposed_concession_value','approved_concession_value','expected_revenue','verified_revenue','outstanding'],
   coo: ['active_sales','pending_concessions','pending_applications','pending_payments','pending_agreements','pending_documentation','completed_sales'],
   legal_officer: ['pending_documentation','completed_sales'],
+  project_officer: [],
   super_admin: ['active_sales','completed_sales'],
   customer: [],
 })[auth.role])
@@ -226,7 +227,7 @@ function filter() {
     <p v-if="counteroffers || stage" class="text-sm text-[#435c50]">
       {{ counteroffers ? 'Showing concessions for Director review and counteroffers awaiting a response.' : 'Showing stage: ' + stages[stage as Stage] }}
     </p>
-    <details v-if="data && auth.isStaff && !finance">
+    <details v-if="data && auth.isStaff && !finance && auth.role !== 'project_officer'">
       <summary :class="disclosure">View sales by stage</summary>
       <div class="mt-2.5 flex flex-wrap gap-1 rounded-lg border border-[#deebe3] bg-[#f3f7f4] p-1">
         <button v-for="(name,key) in stages" :key="key" type="button" :class="viewButton" :aria-pressed="stage === key"

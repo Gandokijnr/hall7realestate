@@ -3,7 +3,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 
 const db = new PGlite()
-const ids = Object.fromEntries(['customer','other','ia','another','hod','director','super_admin','finance_officer','admin_officer','legal_officer','coo']
+const ids = Object.fromEntries(['customer','other','ia','another','hod','director','super_admin','finance_officer','admin_officer','legal_officer','coo','project_officer']
   .map((name, index) => [name, '00000000-abcd-4000-8000-' + String(index + 1).padStart(12, '0')]))
 let sale: string
 let project: string
@@ -471,6 +471,25 @@ test('an application submitted by the customer enables offer issuance and verifi
   await action('finance_officer','payment_verify',{ recordId:payment })
   expect((await execute('finance_officer','SELECT id FROM property_transactions WHERE id=$1',[sale])).rows).toHaveLength(1)
   expect((await execute('finance_officer','SELECT id FROM customers WHERE id=$1',[ids.customer])).rows).toHaveLength(0)
+  expect((await db.query(`SELECT c.status,c.tracking_type,a.account_number
+    FROM construction_records c JOIN client_accounts a ON a.id=c.client_account_id
+    WHERE c.transaction_id=$1`,[sale])).rows).toEqual([{
+    status:'not_applicable',tracking_type:'not_applicable',account_number:'H7-00000000001',
+  }])
+  expect((await db.query("SELECT user_id FROM notifications WHERE entity='construction_record' AND entity_id=(SELECT id FROM construction_records WHERE transaction_id=$1)",[sale])).rows)
+    .toEqual(expect.arrayContaining([{ user_id:ids.project_officer },{ user_id:ids.admin_officer },{ user_id:ids.ia }]))
+  await expect(execute('project_officer','SELECT id FROM construction_records WHERE transaction_id=$1',[sale]))
+    .rejects.toThrow()
+  await expect(execute('customer','SELECT id FROM construction_records WHERE transaction_id=$1',[sale]))
+    .rejects.toThrow()
+  const clientProgress = await execute('customer','SELECT erp_client_construction_list() AS records')
+  expect((clientProgress.rows[0] as { records:{id:string;clientReference:string;milestones:unknown[]}[] }).records)
+    .toEqual([expect.objectContaining({ id:expect.any(String),clientReference:'H7-00000000001',milestones:[] })])
+  await expect(execute('other','SELECT erp_client_construction_progress($1)',[
+    (await db.query<{ id:string }>('SELECT id FROM construction_records WHERE transaction_id=$1',[sale])).rows[0]!.id,
+  ])).rejects.toThrow('Construction record not found')
+  await expect(execute('project_officer','UPDATE construction_records SET overall_progress=100 WHERE transaction_id=$1',[sale]))
+    .rejects.toThrow()
   expect((await db.query('SELECT stage FROM property_transactions WHERE id=$1',[sale])).rows).toEqual([{ stage:'client_account' }])
   await expect(action('ia','agreement_submit')).rejects.toThrow()
   expect((await db.query('SELECT * FROM payment_receipts')).rows).toHaveLength(1)
@@ -491,6 +510,92 @@ test('an application submitted by the customer enables offer issuance and verifi
       expect.objectContaining({ id:sale,reference:issued.offer_reference }),
     ]) },
   })
+
+  {
+    const template = [{sequence:1,name:'Villa shell',description:'Structural shell',weight:100}]
+    await execute('super_admin','SELECT erp_save_construction_milestone_template($1,$2)',['villa',template])
+    expect((await db.query("SELECT name,weight FROM construction_milestone_templates WHERE property_type='villa' AND is_active")).rows)
+      .toEqual([{ name:'Villa shell',weight:'100.00' }])
+    await expect(execute('project_officer','SELECT erp_save_construction_milestone_template($1,$2)',['villa',template]))
+      .rejects.toThrow('Super Admin access required')
+    await expect(execute('ia','SELECT erp_save_construction_milestone_template($1,$2)',['villa',template]))
+      .rejects.toThrow('Super Admin access required')
+    await expect(execute('project_officer','SELECT erp_save_construction_milestone_template($1,$2)',[
+      'invalid',[{sequence:1,name:'Only stage',description:'',weight:75}],
+    ])).rejects.toThrow('Super Admin access required')
+    await expect(execute('super_admin','SELECT erp_save_construction_milestone_template($1,$2)',[
+      'invalid',[{sequence:1,name:'Only stage',description:'',weight:75}],
+    ])).rejects.toThrow('weights totalling 100')
+
+    const registered = await execute('ia','SELECT erp_register_prospect($1) AS result',[{
+      projectId:project,fullName:'Construction Client',email:'construction-client@test.invalid',
+      phone:'08012349999',interestedUnit:'House 7',propertyType:'House',leadSource:'Referral',
+    }])
+    const { transaction,prospect } = (registered.rows[0] as {
+      result:{ transaction:{ id:string };prospect:{ id:string } }
+    }).result
+    const tx = transaction.id
+    await db.query("UPDATE system_settings SET value='\"full\"'::jsonb WHERE key='agreement_payment_policy'")
+    await db.query("UPDATE property_transactions SET final_price=100,stage='payment' WHERE id=$1",[tx])
+    const pending = await db.query<{ id:string }>(`
+      INSERT INTO payments(transaction_id,submitted_by,payment_type,amount,status)
+      VALUES ($1,$2,'installment',20,'pending') RETURNING id`,[tx,ids.customer])
+    const firstPaymentId = pending.rows[0]!.id
+    expect((await db.query('SELECT id FROM construction_records WHERE transaction_id=$1',[tx])).rows).toHaveLength(0)
+    await db.query("UPDATE payments SET status='verified',verified_by=$2,verified_at=now() WHERE id=$1",[firstPaymentId,ids.finance_officer])
+    const firstActivation = await db.query<{ id:string; current_milestone_id:string | null; client_account_id:string | null }>(
+      'SELECT id,current_milestone_id,client_account_id FROM construction_records WHERE transaction_id=$1',[tx])
+    expect(firstActivation.rows).toHaveLength(1)
+    expect(firstActivation.rows[0]!.current_milestone_id).not.toBeNull()
+    expect(firstActivation.rows[0]!.client_account_id).toBeNull()
+    const remainder = await db.query<{ id:string }>(`
+      INSERT INTO payments(transaction_id,submitted_by,payment_type,amount,status)
+      VALUES ($1,$2,'installment',80,'pending') RETURNING id`,[tx,ids.customer])
+    const paymentId = remainder.rows[0]!.id
+    await db.query("UPDATE payments SET status='verified',verified_by=$2,verified_at=now() WHERE id=$1",[paymentId,ids.finance_officer])
+    const constructed = await db.query<{ id:string; overall_progress:string; status:string; current_milestone_id:string | null }>(
+      'SELECT id,overall_progress,status,current_milestone_id FROM construction_records WHERE transaction_id=$1',[tx])
+    expect(constructed.rows).toHaveLength(1)
+    expect(constructed.rows[0]).toMatchObject({ overall_progress:'0.00',status:'awaiting_commencement' })
+    expect((await db.query('SELECT count(*)::integer AS count FROM construction_milestones WHERE construction_id=$1',[constructed.rows[0]!.id])).rows)
+      .toEqual([{ count:9 }])
+    await db.query("UPDATE payments SET verification_remarks='Retry must not duplicate activation' WHERE id=$1",[paymentId])
+    expect((await db.query('SELECT count(*)::integer AS count FROM construction_records WHERE transaction_id=$1',[tx])).rows)
+      .toEqual([{ count:1 }])
+
+    const milestones = (await db.query<{ id:string; sequence:number }>(
+      'SELECT id,sequence FROM construction_milestones WHERE construction_id=$1 ORDER BY sequence',[constructed.rows[0]!.id])).rows
+    expect(constructed.rows[0]!.current_milestone_id).toBe(milestones[0]!.id)
+    expect((await db.query('SELECT client_account_id FROM construction_records WHERE id=$1',[constructed.rows[0]!.id])).rows[0]!.client_account_id)
+      .not.toBeNull()
+    const update = (role:string,milestone:string,progress:number,status:string,reason:string | null = null) =>
+      execute(role,'SELECT erp_update_construction_milestone($1,$2,$3,NULL,NULL,NULL,NULL,NULL,$4,$5,$6)',[
+        milestone,progress,status,'Work update',reason,false,
+      ])
+    await expect(update('project_officer',milestones[0]!.id,100,'completed'))
+      .rejects.toThrow('Project Department access required')
+    await update('super_admin',milestones[0]!.id,100,'completed')
+    await update('super_admin',milestones[1]!.id,50,'in_progress')
+    expect((await db.query('SELECT overall_progress FROM construction_records WHERE id=$1',[constructed.rows[0]!.id])).rows)
+      .toEqual([{ overall_progress:'12.50' }])
+    await expect(update('ia',milestones[1]!.id,60,'in_progress')).rejects.toThrow('Project Department access required')
+    await expect(update('super_admin',milestones[0]!.id,90,'in_progress')).rejects.toThrow('A reason is required')
+    await update('super_admin',milestones[0]!.id,90,'in_progress','Correction after review')
+    expect((await db.query('SELECT count(*)::integer AS count FROM construction_progress_updates WHERE construction_id=$1',[constructed.rows[0]!.id])).rows)
+      .toEqual([{ count:3 }])
+
+    const { customer_id:customerId } = (await db.query<{ customer_id:string }>(
+      'SELECT customer_id FROM property_transactions WHERE id=$1',[tx])).rows[0]!
+    await db.query("DELETE FROM notifications WHERE entity='construction_record' AND entity_id=$1",[constructed.rows[0]!.id])
+    await db.query("DELETE FROM audit_logs WHERE entity_id=$1",[constructed.rows[0]!.id])
+    await db.query('DELETE FROM construction_records WHERE id=$1',[constructed.rows[0]!.id])
+    await db.query('DELETE FROM client_accounts WHERE customer_id=$1',[customerId])
+    await db.query('DELETE FROM payments WHERE id IN ($1,$2)',[firstPaymentId,paymentId])
+    await db.query('DELETE FROM property_transactions WHERE id=$1',[tx])
+    await db.query('DELETE FROM prospects WHERE id=$1',[prospect.id])
+    await db.query('DELETE FROM customers WHERE id=$1',[customerId])
+    await db.query("UPDATE system_settings SET value='\"initial\"'::jsonb WHERE key='agreement_payment_policy'")
+  }
   await expect(execute('finance_officer','SELECT erp_private.erp_sales_action($1,$2,$3)',
     [sale,'agreement_finance_sign',{ version:1 }])).rejects.toThrow(/permission denied/)
   const stepOne = (await db.query<{ id:string }>(`INSERT INTO property_projects

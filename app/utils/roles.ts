@@ -7,6 +7,7 @@ export type RoleKey =
   | 'admin_officer'
   | 'finance_officer'
   | 'legal_officer'
+  | 'project_officer'
   | 'customer'
 
 export interface Profile {
@@ -20,7 +21,7 @@ export interface Profile {
   created_at: string
 }
 
-export const STAFF_ROLES: RoleKey[] = ['super_admin', 'director', 'coo', 'hod', 'ia', 'admin_officer', 'finance_officer', 'legal_officer']
+export const STAFF_ROLES: RoleKey[] = ['super_admin', 'director', 'coo', 'hod', 'ia', 'admin_officer', 'finance_officer', 'legal_officer', 'project_officer']
 
 export function isStaff(role: RoleKey): boolean {
   return STAFF_ROLES.includes(role)
@@ -36,6 +37,7 @@ export function roleLabel(role: RoleKey): string {
     admin_officer: 'Administrative Officer',
     finance_officer: 'Finance Officer',
     legal_officer: 'Legal Officer',
+    project_officer: 'Project Officer',
     customer: 'Customer',
   }
   return labels[role] ?? role
@@ -47,6 +49,7 @@ export function homeForRole(role: RoleKey): string {
   if (role === 'finance_officer') return '/dashboard/finance'
   if (role === 'admin_officer') return '/dashboard/administration'
   if (role === 'legal_officer') return '/dashboard/legal'
+  if (role === 'project_officer') return '/dashboard/construction'
   if (role === 'director' || role === 'coo') return '/dashboard/management'
   return '/dashboard/marketing-sales'
 }

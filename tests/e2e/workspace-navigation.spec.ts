@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test'
 
-async function signInFixture(page: Page, baseURL: string, role: 'ia' | 'customer' | 'admin' | 'director' | 'hod' | 'finance' | 'legal' | 'coo' | 'superAdmin') {
+async function signInFixture(page: Page, baseURL: string, role: 'ia' | 'customer' | 'admin' | 'director' | 'hod' | 'finance' | 'legal' | 'coo' | 'superAdmin' | 'projectOfficer') {
   const id = '00000000-0000-4000-8000-00000000010' + {
-    ia:'1',customer:'2',admin:'3',director:'4',hod:'5',finance:'6',legal:'7',coo:'8',superAdmin:'9',
+    ia:'1',customer:'2',admin:'3',director:'4',hod:'5',finance:'6',legal:'7',coo:'8',superAdmin:'9',projectOfficer:'0',
   }[role]
   const expires = Math.floor(Date.now() / 1000) + 3600
   const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
@@ -57,13 +57,57 @@ test('mobile navigation opens, dismisses and selects a destination', async ({ pa
   await expect(drawer).not.toBeVisible()
 })
 
-test('the customer sidebar shows property services', async ({ page,baseURL }) => {
+test('the customer workspace is titled My Projects and shows property services', async ({ page,baseURL }) => {
   await signInFixture(page,baseURL!,'customer')
   await page.goto('/portal')
+  await expect(page.getByRole('heading',{ name:'My Projects' })).toBeVisible()
   const sidebar = page.getByRole('navigation',{ name:'Workspace navigation' })
-  await expect(sidebar.getByRole('link',{ name:'My properties' })).toHaveAttribute('aria-current','page')
+  await expect(sidebar.getByRole('link',{ name:'My Projects' })).toHaveAttribute('aria-current','page')
   await expect(sidebar.getByRole('link',{ name:'Book an inspection' })).toBeVisible()
   await expect(sidebar.getByRole('link',{ name:'Internal memos' })).toHaveCount(0)
+})
+
+test('Project Department updates a paid prospect stage and Admin sees it read-only', async ({ page,baseURL }) => {
+  const recordId = '00000000-0000-4000-8000-000000000191'
+  const stageId = '00000000-0000-4000-8000-000000000192'
+  const nextStageId = '00000000-0000-4000-8000-000000000193'
+  let currentStageId = stageId
+  const hydrationWarnings:string[] = []
+  page.on('console',message => {
+    if (['warning','error'].includes(message.type()) && /hydration|mismatch|failed to resolve component/i.test(message.text())) {
+      hydrationWarnings.push(message.text())
+    }
+  })
+  await page.route(url => url.pathname === '/api/construction/paid-prospects',route => route.fulfill({ json:{
+    total:1,page:1,records:[{
+      id:recordId,current_milestone_id:currentStageId,property_type:'House',property_unit:'Unit 7',updated_at:'2026-12-10',
+      customers:{full_name:'Amaka Obi'},client_accounts:{account_number:'H7-00000000010'},
+      property_projects:{name:'Oak Court',location:'Ibadan'},
+      milestones:[{id:stageId,name:'Foundation',sequence:1},{id:nextStageId,name:'Roofing',sequence:2}],
+    }],
+  } }))
+  const stageUpdate = page.waitForRequest(request =>
+    new URL(request.url()).pathname === '/api/construction/'+recordId+'/stage')
+  await page.route(url => url.pathname === '/api/construction/'+recordId+'/stage',route => {
+    currentStageId = route.request().postDataJSON().milestoneId
+    return route.fulfill({ json:{ok:true} })
+  })
+  await signInFixture(page,baseURL!,'projectOfficer')
+  await page.goto('/dashboard/construction')
+  await expect(page.getByRole('heading',{ name:'Paid prospects' })).toBeVisible()
+  await expect(page.getByRole('navigation',{ name:'Workspace navigation' }).getByRole('link',{ name:'Paid prospects' }))
+    .toHaveAttribute('aria-current','page')
+  await expect(page.getByText('Amaka Obi')).toBeVisible()
+  await expect(page.getByText('Tracked properties',{ exact:true })).toHaveCount(0)
+  await page.getByRole('combobox',{ name:'Current stage for Amaka Obi' }).selectOption(nextStageId)
+  await page.getByRole('button',{ name:'Update stage' }).click()
+  expect((await stageUpdate).method()).toBe('PUT')
+
+  await signInFixture(page,baseURL!,'admin')
+  await page.goto('/dashboard/construction')
+  await expect(page.getByText('Roofing')).toBeVisible()
+  await expect(page.getByRole('combobox',{ name:/Current stage/ })).toHaveCount(0)
+  expect(hydrationWarnings).toEqual([])
 })
 
 test('a client can find and preview their allocation map from My properties', async ({ page,baseURL,request }) => {

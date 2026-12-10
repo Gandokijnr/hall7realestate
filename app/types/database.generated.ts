@@ -372,6 +372,439 @@ export type Database = {
           { foreignKeyName: "concession_requests_transaction_id_fkey"; columns: ["transaction_id"]; isOneToOne: false; referencedRelation: "property_transactions"; referencedColumns: ["id"] },
         ]
       }
+      construction_daily_reports: {
+        Row: {
+          id: string
+          construction_id: string
+          report_date: string
+          milestone_id: string | null
+          activities: string
+          work_completed: string
+          materials_used: string
+          observations: string
+          challenges: string
+          next_activities: string
+          status: string
+          submitted_by: string
+          submitted_at: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          construction_id: string
+          report_date: string
+          milestone_id?: string | null
+          activities?: string
+          work_completed?: string
+          materials_used?: string
+          observations?: string
+          challenges?: string
+          next_activities?: string
+          status?: string
+          submitted_by: string
+          submitted_at?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          construction_id?: string
+          report_date?: string
+          milestone_id?: string | null
+          activities?: string
+          work_completed?: string
+          materials_used?: string
+          observations?: string
+          challenges?: string
+          next_activities?: string
+          status?: string
+          submitted_by?: string
+          submitted_at?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: [
+          { foreignKeyName: "construction_daily_reports_construction_id_fkey"; columns: ["construction_id"]; isOneToOne: false; referencedRelation: "construction_records"; referencedColumns: ["id"] },
+          { foreignKeyName: "construction_daily_reports_milestone_id_fkey"; columns: ["milestone_id"]; isOneToOne: false; referencedRelation: "construction_milestones"; referencedColumns: ["id"] },
+          { foreignKeyName: "construction_daily_reports_submitted_by_fkey"; columns: ["submitted_by"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
+        ]
+      }
+      construction_documents: {
+        Row: {
+          id: string
+          construction_id: string
+          milestone_id: string | null
+          title: string
+          description: string
+          category: string
+          storage_path: string
+          mime_type: string
+          file_size: number
+          visibility: string
+          uploaded_by: string
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          construction_id: string
+          milestone_id?: string | null
+          title: string
+          description?: string
+          category: string
+          storage_path: string
+          mime_type: string
+          file_size: number
+          visibility?: string
+          uploaded_by: string
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          construction_id?: string
+          milestone_id?: string | null
+          title?: string
+          description?: string
+          category?: string
+          storage_path?: string
+          mime_type?: string
+          file_size?: number
+          visibility?: string
+          uploaded_by?: string
+          created_at?: string
+        }
+        Relationships: [
+          { foreignKeyName: "construction_documents_construction_id_fkey"; columns: ["construction_id"]; isOneToOne: false; referencedRelation: "construction_records"; referencedColumns: ["id"] },
+          { foreignKeyName: "construction_documents_milestone_id_fkey"; columns: ["milestone_id"]; isOneToOne: false; referencedRelation: "construction_milestones"; referencedColumns: ["id"] },
+          { foreignKeyName: "construction_documents_uploaded_by_fkey"; columns: ["uploaded_by"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
+        ]
+      }
+      construction_management_remarks: {
+        Row: {
+          id: string
+          construction_id: string
+          body: string
+          created_by: string
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          construction_id: string
+          body: string
+          created_by: string
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          construction_id?: string
+          body?: string
+          created_by?: string
+          created_at?: string
+        }
+        Relationships: [
+          { foreignKeyName: "construction_management_remarks_construction_id_fkey"; columns: ["construction_id"]; isOneToOne: false; referencedRelation: "construction_records"; referencedColumns: ["id"] },
+          { foreignKeyName: "construction_management_remarks_created_by_fkey"; columns: ["created_by"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
+        ]
+      }
+      construction_milestone_templates: {
+        Row: {
+          id: string
+          property_type: string
+          sequence: number
+          name: string
+          description: string
+          weight: number
+          is_active: boolean
+          created_by: string | null
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          property_type?: string
+          sequence: number
+          name: string
+          description?: string
+          weight: number
+          is_active?: boolean
+          created_by?: string | null
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          property_type?: string
+          sequence?: number
+          name?: string
+          description?: string
+          weight?: number
+          is_active?: boolean
+          created_by?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          { foreignKeyName: "construction_milestone_templates_created_by_fkey"; columns: ["created_by"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
+        ]
+      }
+      construction_milestones: {
+        Row: {
+          id: string
+          construction_id: string
+          template_id: string | null
+          sequence: number
+          name: string
+          description: string
+          weight: number
+          planned_start: string | null
+          planned_completion: string | null
+          actual_start: string | null
+          actual_completion: string | null
+          progress: number
+          status: string
+          assigned_officer_id: string | null
+          progress_remarks: string | null
+          client_visible: boolean
+          updated_by: string | null
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          construction_id: string
+          template_id?: string | null
+          sequence: number
+          name: string
+          description?: string
+          weight: number
+          planned_start?: string | null
+          planned_completion?: string | null
+          actual_start?: string | null
+          actual_completion?: string | null
+          progress?: number
+          status?: string
+          assigned_officer_id?: string | null
+          progress_remarks?: string | null
+          client_visible?: boolean
+          updated_by?: string | null
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          construction_id?: string
+          template_id?: string | null
+          sequence?: number
+          name?: string
+          description?: string
+          weight?: number
+          planned_start?: string | null
+          planned_completion?: string | null
+          actual_start?: string | null
+          actual_completion?: string | null
+          progress?: number
+          status?: string
+          assigned_officer_id?: string | null
+          progress_remarks?: string | null
+          client_visible?: boolean
+          updated_by?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          { foreignKeyName: "construction_milestones_assigned_officer_id_fkey"; columns: ["assigned_officer_id"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
+          { foreignKeyName: "construction_milestones_construction_id_fkey"; columns: ["construction_id"]; isOneToOne: false; referencedRelation: "construction_records"; referencedColumns: ["id"] },
+          { foreignKeyName: "construction_milestones_template_id_fkey"; columns: ["template_id"]; isOneToOne: false; referencedRelation: "construction_milestone_templates"; referencedColumns: ["id"] },
+          { foreignKeyName: "construction_milestones_updated_by_fkey"; columns: ["updated_by"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
+        ]
+      }
+      construction_progress_updates: {
+        Row: {
+          id: string
+          construction_id: string
+          milestone_id: string | null
+          previous_progress: number | null
+          new_progress: number | null
+          previous_status: string | null
+          new_status: string | null
+          remarks: string
+          reason: string | null
+          client_visible: boolean
+          created_by: string
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          construction_id: string
+          milestone_id?: string | null
+          previous_progress?: number | null
+          new_progress?: number | null
+          previous_status?: string | null
+          new_status?: string | null
+          remarks?: string
+          reason?: string | null
+          client_visible?: boolean
+          created_by: string
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          construction_id?: string
+          milestone_id?: string | null
+          previous_progress?: number | null
+          new_progress?: number | null
+          previous_status?: string | null
+          new_status?: string | null
+          remarks?: string
+          reason?: string | null
+          client_visible?: boolean
+          created_by?: string
+          created_at?: string
+        }
+        Relationships: [
+          { foreignKeyName: "construction_progress_updates_construction_id_fkey"; columns: ["construction_id"]; isOneToOne: false; referencedRelation: "construction_records"; referencedColumns: ["id"] },
+          { foreignKeyName: "construction_progress_updates_created_by_fkey"; columns: ["created_by"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
+          { foreignKeyName: "construction_progress_updates_milestone_id_fkey"; columns: ["milestone_id"]; isOneToOne: false; referencedRelation: "construction_milestones"; referencedColumns: ["id"] },
+        ]
+      }
+      construction_records: {
+        Row: {
+          id: string
+          transaction_id: string
+          customer_id: string
+          client_account_id: string | null
+          project_id: string
+          advisor_id: string
+          property_type: string
+          property_unit: string | null
+          tracking_type: string
+          status: string
+          assigned_officer_id: string | null
+          commencement_date: string | null
+          expected_completion_date: string | null
+          completed_at: string | null
+          handed_over_at: string | null
+          overall_progress: number
+          last_updated_by: string | null
+          created_at: string
+          updated_at: string
+          current_milestone_id: string | null
+        }
+        Insert: {
+          id?: string
+          transaction_id: string
+          customer_id: string
+          client_account_id?: string | null
+          project_id: string
+          advisor_id: string
+          property_type?: string
+          property_unit?: string | null
+          tracking_type: string
+          status: string
+          assigned_officer_id?: string | null
+          commencement_date?: string | null
+          expected_completion_date?: string | null
+          completed_at?: string | null
+          handed_over_at?: string | null
+          overall_progress?: number
+          last_updated_by?: string | null
+          created_at?: string
+          updated_at?: string
+          current_milestone_id?: string | null
+        }
+        Update: {
+          id?: string
+          transaction_id?: string
+          customer_id?: string
+          client_account_id?: string | null
+          project_id?: string
+          advisor_id?: string
+          property_type?: string
+          property_unit?: string | null
+          tracking_type?: string
+          status?: string
+          assigned_officer_id?: string | null
+          commencement_date?: string | null
+          expected_completion_date?: string | null
+          completed_at?: string | null
+          handed_over_at?: string | null
+          overall_progress?: number
+          last_updated_by?: string | null
+          created_at?: string
+          updated_at?: string
+          current_milestone_id?: string | null
+        }
+        Relationships: [
+          { foreignKeyName: "construction_records_advisor_id_fkey"; columns: ["advisor_id"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
+          { foreignKeyName: "construction_records_assigned_officer_id_fkey"; columns: ["assigned_officer_id"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
+          { foreignKeyName: "construction_records_client_account_id_fkey"; columns: ["client_account_id"]; isOneToOne: false; referencedRelation: "client_accounts"; referencedColumns: ["id"] },
+          { foreignKeyName: "construction_records_current_milestone_id_fkey"; columns: ["current_milestone_id"]; isOneToOne: false; referencedRelation: "construction_milestones"; referencedColumns: ["id"] },
+          { foreignKeyName: "construction_records_customer_id_fkey"; columns: ["customer_id"]; isOneToOne: false; referencedRelation: "customers"; referencedColumns: ["id"] },
+          { foreignKeyName: "construction_records_last_updated_by_fkey"; columns: ["last_updated_by"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
+          { foreignKeyName: "construction_records_project_id_fkey"; columns: ["project_id"]; isOneToOne: false; referencedRelation: "property_projects"; referencedColumns: ["id"] },
+          { foreignKeyName: "construction_records_transaction_id_fkey"; columns: ["transaction_id"]; isOneToOne: true; referencedRelation: "property_transactions"; referencedColumns: ["id"] },
+        ]
+      }
+      construction_weekly_reports: {
+        Row: {
+          id: string
+          construction_id: string
+          period_start: string
+          period_end: string
+          previous_progress: number
+          current_progress: number
+          activities_completed: string
+          current_stage: string
+          challenges: string
+          next_activities: string
+          management_remarks: string
+          client_summary: string | null
+          status: string
+          prepared_by: string
+          submitted_at: string | null
+          published_at: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          construction_id: string
+          period_start: string
+          period_end: string
+          previous_progress: number
+          current_progress: number
+          activities_completed?: string
+          current_stage?: string
+          challenges?: string
+          next_activities?: string
+          management_remarks?: string
+          client_summary?: string | null
+          status?: string
+          prepared_by: string
+          submitted_at?: string | null
+          published_at?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          construction_id?: string
+          period_start?: string
+          period_end?: string
+          previous_progress?: number
+          current_progress?: number
+          activities_completed?: string
+          current_stage?: string
+          challenges?: string
+          next_activities?: string
+          management_remarks?: string
+          client_summary?: string | null
+          status?: string
+          prepared_by?: string
+          submitted_at?: string | null
+          published_at?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: [
+          { foreignKeyName: "construction_weekly_reports_construction_id_fkey"; columns: ["construction_id"]; isOneToOne: false; referencedRelation: "construction_records"; referencedColumns: ["id"] },
+          { foreignKeyName: "construction_weekly_reports_prepared_by_fkey"; columns: ["prepared_by"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
+        ]
+      }
       customer_enquiries: {
         Row: {
           id: string
@@ -1540,8 +1973,13 @@ export type Database = {
       erp_assign_unassigned_marketing_advisors: { Args: Record<never, never>; Returns: undefined }
       erp_can_read_sale: { Args: { advisor: string; customer: string; stage: string }; Returns: boolean }
       erp_client_allocation_map_transactions: { Args: { transaction_ids: (string)[] }; Returns: { transaction_id: string }[] }
+      erp_client_construction_document: { Args: { target_document: string }; Returns: Json }
+      erp_client_construction_list: { Args: Record<never, never>; Returns: Json }
+      erp_client_construction_progress: { Args: { target_record: string }; Returns: Json }
       erp_client_folder: { Args: { client_number: string }; Returns: Json }
       erp_concession: { Args: { target: string; command: string; payload: Json }; Returns: string }
+      erp_construction_can_manage: { Args: Record<never, never>; Returns: boolean }
+      erp_construction_summary: { Args: Record<never, never>; Returns: Json }
       erp_finance_can_read_sale: { Args: { target_transaction: string; target_customer: string }; Returns: boolean }
       erp_finance_has_client_access: { Args: { target_customer: string; viewer: string }; Returns: boolean }
       erp_has_permission: { Args: { permission_key: string }; Returns: boolean }
@@ -1564,11 +2002,13 @@ export type Database = {
       erp_sales_action: { Args: { target: string; command: string; payload: Json }; Returns: Json }
       erp_save_application_draft: { Args: { target: string; payload: Json }; Returns: Json }
       erp_save_application_kyc: { Args: { target: string; command: string; payload: Json }; Returns: Json }
+      erp_save_construction_milestone_template: { Args: { target_property_type: string; milestone_templates: Json }; Returns: undefined }
       erp_send_memo: { Args: { to_users: (string)[]; thread: string; title: string; message: string; attachments: (string)[] }; Returns: (string)[] }
       erp_set_offer_bank: { Args: { bank_name: string; account_name: string; account_number: string }; Returns: undefined }
       erp_set_payment_policy: { Args: { policy: string }; Returns: undefined }
       erp_set_supervisor: { Args: { advisor: string; manager: string }; Returns: undefined }
       erp_supervises: { Args: { advisor: string }; Returns: boolean }
+      erp_update_construction_milestone: { Args: { target_milestone: string; next_progress: number; next_status: string; next_planned_start: string; next_planned_completion: string; next_actual_start: string; next_actual_completion: string; next_assigned_officer: string; next_remarks: string; change_reason: string; publish_to_client: boolean }; Returns: Json }
       erp_workspace_counts: { Args: Record<never, never>; Returns: Json }
       erp_workspace_notifications: { Args: Record<never, never>; Returns: { id: string; title: string; body: string; link: string; is_read: boolean; created_at: string }[] }
       next_reference_number: { Args: { prefix_arg: string }; Returns: string }

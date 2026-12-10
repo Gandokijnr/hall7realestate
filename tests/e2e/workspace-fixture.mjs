@@ -29,6 +29,9 @@ const users = {
   '00000000-0000-4000-8000-000000000109': {
     first_name:'Funmi',last_name:'Administrator',system_role:'super_admin',
   },
+  '00000000-0000-4000-8000-000000000100': {
+    first_name:'Kemi',last_name:'Projects',system_role:'project_officer',
+  },
 }
 const timestamp = '2026-12-06T12:00:00Z'
 const customerId = '00000000-0000-4000-8000-000000000151'

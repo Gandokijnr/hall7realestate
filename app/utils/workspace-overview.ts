@@ -61,6 +61,10 @@ export const workspaceOverview: Record<RoleKey, { description: string; items: Wo
       { label: 'View completed sales', detail: 'Find completed transactions and their records.', icon: 'circle-check', stage: 'completed' },
     ],
   },
+  project_officer: {
+    description: 'Find prospects with a verified payment and report their current project stage to Administration.',
+    items: [],
+  },
   super_admin: {
     description: 'Manage staff accounts, team assignments and property projects.',
     items: [

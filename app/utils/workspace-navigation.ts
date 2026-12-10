@@ -15,7 +15,8 @@ export function workspaceNavigation(role: RoleKey): MenuSection[] {
   if (role === 'customer') {
     return [
       { label: 'My workspace', items: [
-        { label: 'My properties', to: '/portal', icon: 'i-lucide-house' },
+        { label: 'My Projects', to: '/portal', icon: 'i-lucide-house' },
+        { label: 'My property progress', to: '/portal/progress', icon: 'i-lucide-hard-hat' },
         { label: 'My inspections', to: '/portal/intake', icon: 'i-lucide-calendar-days' },
       ] },
       { label: 'Property services', items: [
@@ -28,6 +29,11 @@ export function workspaceNavigation(role: RoleKey): MenuSection[] {
   const work: MenuItem[] = [{ label: 'Overview', to: homeForRole(role), icon: 'i-lucide-layout-dashboard' }]
   if (role === 'ia') {
     work.push({ label: 'Register a prospect', to: '/dashboard/marketing-sales/register', icon: 'i-lucide-user-round-plus' })
+  }
+  if (['project_officer','admin_officer','super_admin'].includes(role)) {
+    work.push({ label: 'Paid prospects', to: '/dashboard/construction', icon: 'i-lucide-hard-hat' })
+  } else if (['coo','director','ia'].includes(role)) {
+    work.push({ label: 'Construction tracking', to: '/dashboard/construction', icon: 'i-lucide-hard-hat' })
   }
   if (['ia','hod','admin_officer','director','coo','super_admin'].includes(role)) {
     work.push({ label: 'Enquiries & inspections', to: '/dashboard/intake', icon: 'i-lucide-inbox' })
