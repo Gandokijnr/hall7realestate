@@ -158,7 +158,6 @@ test('each department has shortcuts for its work and shortcuts open the matching
     ['director','management','Review concessions and counteroffers'],
     ['coo','management','Track investment documents'],
     ['finance','finance','Review payments'],
-    ['legal','legal','Open investment documents'],
     ['superAdmin','marketing-sales','Manage users and roles'],
   ] as const
   const shortcuts = page.getByRole('region',{ name:'Quick actions' })
@@ -169,6 +168,16 @@ test('each department has shortcuts for its work and shortcuts open the matching
     await expect(page.getByRole('navigation',{ name:'Workspace navigation' }).getByRole('link',{ name:'Construction tracking' }))
       .toBeVisible()
   }
+
+  await signInFixture(page,baseURL!,'legal')
+  await page.goto('/dashboard/legal')
+  await expect(page.getByRole('heading',{ name:'Legal dashboard' })).toBeVisible()
+  const legalWork = page.getByRole('region',{ name:'Available work' })
+  await expect(legalWork.getByRole('link',{ name:'Internal memos' })).toBeVisible()
+  await expect(page.getByRole('link',{ name:'Construction tracking' })).toBeVisible()
+  await expect(page.getByText('Open investment documents',{ exact:true })).toHaveCount(0)
+  await legalWork.getByRole('link',{ name:'Internal memos' }).click()
+  await expect(page.getByRole('heading',{ name:'Internal memos' })).toBeVisible()
 
   await signInFixture(page,baseURL!,'finance')
   await page.setViewportSize({ width:390,height:844 })

@@ -1,6 +1,5 @@
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
 import { companyName } from '~~/shared/branding'
-import type { ApplicationKyc } from '~~/shared/application-kyc'
 import { renderApplicationLetter } from '../../../utils/application-letter'
 import { renderPaymentReceipt } from '../../../utils/payment-receipt'
 import { readWithOptionalColumns } from '../../../utils/read-with-optional-columns'
@@ -102,76 +101,71 @@ export default defineEventHandler(async (event) => {
     if (!['customer','ia','admin_officer','legal_officer'].includes(ctx.role) && !(ctx.role === 'finance_officer' && financeFullAccess)) {
       throw createError({ statusCode: 403 })
     }
-    const [application, prospect, project, advisor, payment] = await Promise.all([
+    const [application, prospect, project, advisor, payments, submission] = await Promise.all([
       admin.from('application_forms')
         .select('full_name,email,phone,address,id_type,id_number,next_of_kin_name,next_of_kin_phone,next_of_kin_relationship,agreed_price,payment_arrangement,signature_name,status,kyc_details,passport_path')
         .eq('id',recordId).eq('transaction_id',sale.id).maybeSingle(),
       admin.from('prospects').select('property_type,interested_unit,area_sqm,lead_source').eq('id',sale.prospect_id).maybeSingle(),
       admin.from('property_projects').select('name,location,company_code').eq('id',sale.project_id).maybeSingle(),
       admin.from('profiles').select('first_name,last_name').eq('id',sale.advisor_id).maybeSingle(),
-      admin.from('payments').select('payment_receipts(receipt_number)').eq('transaction_id',sale.id).eq('status','verified')
-        .order('verified_at',{ ascending:false }).limit(1).maybeSingle(),
+      admin.from('payments').select('amount,verified_at,payment_receipts(receipt_number)')
+        .eq('transaction_id',sale.id).eq('status','verified').order('verified_at',{ ascending:true }),
+      admin.from('application_submissions').select('submitted_at')
+        .eq('application_id',recordId).order('submitted_at',{ ascending:false }).limit(1).maybeSingle(),
     ])
-    if ([application,prospect,project,advisor,payment].some(result => result.error)) {
+    if ([application,prospect,project,advisor,payments,submission].some(result => result.error)) {
       throw createError({ statusCode:500,statusMessage:'Application preview could not be prepared' })
     }
     const data = application.data
     if (!data || !project.data) throw createError({ statusCode:404,statusMessage:'Application or project not found' })
-    const kyc = (data.kyc_details ?? {}) as ApplicationKyc
     const photoFormat = /\.(jpg|png|webp)$/i.exec(data.passport_path ?? '')?.[1]?.toLowerCase()
     const photoFile = data.passport_path && photoFormat
       ? await admin.storage.from('application-documents').download(data.passport_path) : undefined
     const photoBytes = photoFile?.data ? Buffer.from(await photoFile.data.arrayBuffer()) : undefined
     const photo = photoBytes && (photoFormat === 'jpg' || photoFormat === 'png' || photoFormat === 'webp')
       ? { bytes:photoBytes,format:photoFormat } as const : undefined
-    const receipts = payment.data?.payment_receipts
-    const receiptNumber = (Array.isArray(receipts) ? receipts[0] : receipts)?.receipt_number
+    const verifiedPayments = payments.data ?? []
+    const paid = verifiedPayments.reduce((total,payment) => total + Number(payment.amount || 0),0)
+    const firstPayment = verifiedPayments[0]
+    const firstReceiptEntries = firstPayment?.payment_receipts
+    const firstReceipt = (Array.isArray(firstReceiptEntries) ? firstReceiptEntries[0] : firstReceiptEntries)?.receipt_number
+    const price = Number(sale.final_price ?? data.agreed_price ?? 0)
+    const outstanding = Math.max(0,price-paid)
+    const formatMoney = (amount:number) => amount.toLocaleString('en-NG',{ minimumFractionDigits:2,maximumFractionDigits:2 })
+    const formatDate = (value:string | null) => value
+      ? new Date(value).toLocaleDateString('en-NG',{year:'numeric',month:'long',day:'numeric',timeZone:'Africa/Lagos'}) : null
+    const formatDateTime = (value:string | null) => value
+      ? new Date(value).toLocaleString('en-NG',{year:'numeric',month:'long',day:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Africa/Lagos'}) : null
+    const submissionDate = submission.data?.submitted_at ?? null
+    const advisorName = [advisor.data?.first_name,advisor.data?.last_name].filter(Boolean).join(' ')
     const subsidiary = project.data?.company_code === 'step_1'
     const company = subsidiary ? 'Step 1 Projects Development Limited' : 'Hall 7 Real Estate Company'
     const logo = await useStorage('assets:branding').getItemRaw<Uint8Array>('hall-7-logo.png')
     const pdf = await renderApplicationLetter({
       company, project:project.data.name, reference:sale.reference_number,
       status:data.status, photo, logo, showHeaderLogo:!subsidiary,
-      columns:[
-        [
-          { title:'Client details',fields:[
-            ['Full name',data.full_name],['Name for legal documents',null],['Date of birth',kyc.dateOfBirth],
-            ['Gender',null],['Nationality',kyc.nationality],['Residential address',data.address],
-            ['City, state and LGA',[kyc.city,kyc.state,kyc.lga].filter(Boolean).join(', ')],
-            ['Telephone and email',[data.phone,data.email].filter(Boolean).join(' / ')],
-            ['Identification',[data.id_type,data.id_number].filter(Boolean).join(' / ')],
-          ] },
-          { title:'Next of kin',fields:[
-            ['Full name',data.next_of_kin_name],['Relationship',data.next_of_kin_relationship],
-            ['Residential address',null],['Telephone',data.next_of_kin_phone],
-          ] },
-          { title:'Employment details',fields:[
-            ['Occupation and employer',[kyc.occupation,kyc.employer].filter(Boolean).join(' / ')],
-            ['Employer address',null],['Employer telephone',null],
-          ] },
-        ],[
-          { title:'Property details',fields:[
-            ['Development',project.data.name],
-            ['Location',project.data.location],
-            ['Selected property type',prospect.data?.property_type],
-            ['Interested unit',prospect.data?.interested_unit],
-            ['Number of units',null],
-            ['Property size (sqm)',prospect.data?.area_sqm],
-          ] },
-          { title:'Payment details',fields:[
-            ['Agreed price (NGN)',Number(data.agreed_price).toLocaleString('en-NG',{ minimumFractionDigits:2,maximumFractionDigits:2 })],
-            ['Payment plan',data.payment_arrangement],['Payment method',null],
-            ['How the client heard about the project',ctx.role === 'customer' ? null : prospect.data?.lead_source],
-          ] },
-          { title:'Acknowledgements',fields:[
-            ['Purchaser acknowledgement',data.signature_name],['Purchaser date',null],
-            ['Investment Advisor',[advisor.data?.first_name,advisor.data?.last_name].filter(Boolean).join(' ')],
-            ['Advisor signature and date',null],
-          ] },
-          { title:'Office use only',fields:[
-            ['Transaction reference',sale.reference_number],['Agent number',null],['Receipt number',receiptNumber],
-          ] },
-        ],
+      tableRows:[
+        [1,'Name of client (as expected to appear in the agreement, including appropriate title if any)',data.full_name],
+        [2,'Client or prospect address',data.address],
+        [3,'Email address / phone number',[data.email,data.phone].filter(Boolean).join(' / ')],
+        [4,'Price of property','NGN ' + formatMoney(price)],
+        [5,'Total land area',prospect.data?.area_sqm ? prospect.data.area_sqm + ' sqm' : null],
+        [6,'Product (type of building)',prospect.data?.property_type],
+        [7,'Infrastructure fee',null],
+        [8,'Initial land deposit',firstPayment ? 'NGN ' + formatMoney(Number(firstPayment.amount)) : null],
+        [9,'Date of initial land deposit',formatDate(firstPayment?.verified_at ?? null)],
+        [10,'Outstanding balance','NGN ' + formatMoney(outstanding)],
+        [11,'Breakdown of payment for outstanding balance',data.payment_arrangement],
+        [12,'VAT',null],
+        [13,'Duration of payment',data.payment_arrangement],
+        [14,'Closing date',null],
+        [15,'Expected completion date for building',null],
+      ],
+      signatureFields:[
+        ['Admin name and signature',null],
+        ['Account confirmation, signature and date',firstReceipt ? 'Receipt: ' + firstReceipt : null],
+        ['Name and signature of IA (linked to the prospect)',advisorName],
+        ['Date and time of submission',formatDateTime(submissionDate)],
       ],
     })
     await audit(event,'application_pdf_accessed','transaction_document',recordId,ctx,null,{ transactionId:sale.id })

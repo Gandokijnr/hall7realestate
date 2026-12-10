@@ -4,7 +4,9 @@ type Field = readonly [label: string, value: unknown]
 export type LetterSection = { title: string; fields: Field[] }
 type ApplicationLetter = {
   company: string; project: string; reference: string; status: string
-  columns: [LetterSection[], LetterSection[]]
+  columns?: [LetterSection[], LetterSection[]]
+  tableRows?: readonly (readonly [number, string, unknown])[]
+  signatureFields?: readonly (readonly [string, unknown])[]
   logo?: Uint8Array | null; showHeaderLogo?: boolean; photo?: { bytes: Uint8Array; format: 'jpg' | 'png' | 'webp' }
   documentTitle?: string; opening?: string[]; closing?: string[]; footer?: string; showWatermark?: boolean
 }
@@ -105,42 +107,85 @@ export async function renderApplicationLetter(letter: ApplicationLetter) {
     page.drawText(title + '  |  ' + clean(letter.reference),{ x:margin,y:790,size:11,font:bold,color:ink })
     pages.push(page)
   }
-  for (const [index,sections] of letter.columns.entries()) {
-    let pageIndex = 0
+  if (letter.tableRows) {
+    const tableX = margin
+    const tableWidth = paper[0] - margin * 2
+    const snWidth = 42
+    const detailWidth = tableWidth - snWidth
     let y = contentTop
-    const x = margin + index * (columnWidth + 21)
-    function ensure(height: number) {
-      if (y - height >= 63) return
-      pageIndex += 1
-      if (!pages[pageIndex]) continuation()
-      y = 766
+    const page = pages[0]!
+    page.drawRectangle({ x:tableX,y:y-22,width:snWidth,height:22,color:rgb(.94,.94,.94) })
+    page.drawRectangle({ x:tableX+snWidth,y:y-22,width:detailWidth,height:22,color:rgb(.94,.94,.94) })
+    page.drawText('S/N',{ x:tableX+13,y:y-15,size:9,font:bold,color:ink })
+    page.drawText('INFORMATION AND DETAILS',{ x:tableX+snWidth+8,y:y-15,size:9,font:bold,color:ink })
+    y -= 22
+    for (const [number,label,value] of letter.tableRows) {
+      const valueRows = wrap(value,detailWidth-16,9)
+      const rowHeight = Math.max(24,18 + valueRows.length * 11)
+      page.drawRectangle({ x:tableX,y:y-rowHeight,width:snWidth,height:rowHeight,borderWidth:.45,borderColor:rule })
+      page.drawRectangle({ x:tableX+snWidth,y:y-rowHeight,width:detailWidth,height:rowHeight,borderWidth:.45,borderColor:rule })
+      page.drawText(String(number),{ x:tableX+14,y:y-rowHeight/2-4,size:9,font:bold,color:muted })
+      page.drawText(label,{ x:tableX+snWidth+8,y:y-13,size:8,font:bold,color:muted })
+      valueRows.forEach((row,index) => {
+        if (row) page.drawText(row,{ x:tableX+snWidth+8,y:y-25-index*11,size:9,font:regular,color:ink })
+      })
+      y -= rowHeight
     }
-    for (const section of sections) {
-      ensure(55)
-      let page = pages[pageIndex]!
-      page.drawRectangle({ x,y:y-19,width:columnWidth,height:19,color:rgb(.94,.94,.94) })
-      page.drawText(section.title,{ x:x+6,y:y-13,size:10,font:bold,color:ink })
-      y -= 23
-      for (const [label,value] of section.fields) {
-        const rows = wrap(value,columnWidth-12,9)
-        const height = 18 + 11*rows.length
-        ensure(height)
-        page = pages[pageIndex]!
-        page.drawText(label,{ x:x+6,y:y-9,size:8,font:bold,color:muted })
-        rows.forEach((row,i) => {
-          if (row) page.drawText(row,{ x:x+6,y:y-22-i*11,size:9,font:regular,color:ink })
-        })
-        y -= height
-        page.drawLine({ start:{ x,y },end:{ x:x+columnWidth,y },thickness:.45,color:rule })
+    bottomOfColumns = y
+  } else if (letter.columns) {
+    for (const [index,sections] of letter.columns.entries()) {
+      let pageIndex = 0
+      let y = contentTop
+      const x = margin + index * (columnWidth + 21)
+      function ensure(height: number) {
+        if (y - height >= 63) return
+        pageIndex += 1
+        if (!pages[pageIndex]) continuation()
+        y = 766
       }
-      y -= 10
+      for (const section of sections) {
+        ensure(55)
+        let page = pages[pageIndex]!
+        page.drawRectangle({ x,y:y-19,width:columnWidth,height:19,color:rgb(.94,.94,.94) })
+        page.drawText(section.title,{ x:x+6,y:y-13,size:10,font:bold,color:ink })
+        y -= 23
+        for (const [label,value] of section.fields) {
+          const rows = wrap(value,columnWidth-12,9)
+          const height = 18 + 11*rows.length
+          ensure(height)
+          page = pages[pageIndex]!
+          page.drawText(label,{ x:x+6,y:y-9,size:8,font:bold,color:muted })
+          rows.forEach((row,i) => {
+            if (row) page.drawText(row,{ x:x+6,y:y-22-i*11,size:9,font:regular,color:ink })
+          })
+          y -= height
+          page.drawLine({ start:{ x,y },end:{ x:x+columnWidth,y },thickness:.45,color:rule })
+        }
+        y -= 10
+      }
+      if (pageIndex > lastColumnPage) {
+        lastColumnPage = pageIndex
+        bottomOfColumns = y
+      } else if (pageIndex === lastColumnPage) {
+        bottomOfColumns = Math.min(bottomOfColumns,y)
+      }
     }
-    if (pageIndex > lastColumnPage) {
-      lastColumnPage = pageIndex
-      bottomOfColumns = y
-    } else if (pageIndex === lastColumnPage) {
-      bottomOfColumns = Math.min(bottomOfColumns,y)
+  }
+  if (letter.signatureFields) {
+    let signatureY = bottomOfColumns - 18
+    for (const [label,value] of letter.signatureFields) {
+      if (signatureY < 74) {
+        continuation()
+        signatureY = 766
+      }
+      const page = pages[pages.length-1]!
+      page.drawText(label,{ x:margin,y:signatureY,size:8,font:bold,color:muted })
+      const text = clean(value)
+      if (text) page.drawText(text,{ x:margin+190,y:signatureY,size:9,font:regular,color:ink })
+      page.drawLine({ start:{ x:margin+190,y:signatureY-3 },end:{ x:paper[0]-margin,y:signatureY-3 },thickness:.45,color:rule })
+      signatureY -= 28
     }
+    bottomOfColumns = signatureY
   }
   let closingY = bottomOfColumns - 10
   for (const paragraph of letter.closing ?? []) {
