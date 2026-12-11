@@ -22,6 +22,7 @@ export type Database = {
           payment_arrangement: string | null
           declaration_accepted: boolean
           signature_name: string | null
+          signature_method: string
           status: string
           staff_remarks: string | null
           created_at: string
@@ -49,6 +50,7 @@ export type Database = {
           payment_arrangement?: string | null
           declaration_accepted?: boolean
           signature_name?: string | null
+          signature_method?: string
           status?: string
           staff_remarks?: string | null
           created_at?: string
@@ -76,6 +78,7 @@ export type Database = {
           payment_arrangement?: string | null
           declaration_accepted?: boolean
           signature_name?: string | null
+          signature_method?: string
           status?: string
           staff_remarks?: string | null
           created_at?: string
@@ -2000,6 +2003,7 @@ export type Database = {
       erp_review_finance_client_access: { Args: { request_id: string; decision: string; remarks: string; duration_hours: number }; Returns: Json }
       erp_role: { Args: Record<never, never>; Returns: string }
       erp_sales_action: { Args: { target: string; command: string; payload: Json }; Returns: Json }
+      erp_save_client_application_draft: { Args: { target: string; payload: Json }; Returns: Json }
       erp_save_application_draft: { Args: { target: string; payload: Json }; Returns: Json }
       erp_save_application_kyc: { Args: { target: string; command: string; payload: Json }; Returns: Json }
       erp_save_construction_milestone_template: { Args: { target_property_type: string; milestone_templates: Json }; Returns: undefined }

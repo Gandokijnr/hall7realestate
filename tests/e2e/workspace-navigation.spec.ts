@@ -393,38 +393,55 @@ test('stage history explains a return for corrections and identifies the departm
   await expect(history.locator('time')).toHaveAttribute('datetime',timestamp)
 })
 
-test('an advisor can save client-provided details for the client to review and submit', async ({ page,baseURL }) => {
+test('only the client can fill and submit the application', async ({ page,baseURL }) => {
   const id = '00000000-0000-4000-8000-000000000111'
-  let address = ''
   await page.route('**/api/transactions/' + id,route => route.fulfill({ json:{
     sale:{ id,reference_number:'TRX-2026-01',stage:'application',standard_price:100000,final_price:85000,application_status:'draft',
       advisor_id:'00000000-0000-4000-8000-000000000101',property_projects:{ name:'Oak Court',location:'Abuja' } },
-    application:{ id,status:'draft',full_name:'Tobi Lawal',email:'tobi@example.test',address },
+    application:{ id,status:'draft',full_name:'Tobi Lawal',email:'tobi@example.test',address:'' },
     payments:[],documents:[],history:[],activity:[],verified:0,balance:null,
   } }))
-  await page.route('**/api/transactions/' + id + '/action', async route => {
-    const payload = route.request().postDataJSON()
-    expect(payload.command).toBe('application_save_draft')
-    expect(payload.application).toBeUndefined()
-    address = payload.applicationDraft.address
-    await route.fulfill({ json:{ ok:true } })
-  })
   await signInFixture(page,baseURL!,'ia')
   await page.goto('/transactions/' + id)
-  const fill = page.getByRole('button',{ name:'Fill application for client' })
-  await fill.click()
-  const editor = page.getByRole('form',{ name:'Client application draft' })
-  await expect(editor.getByLabel('Residential address')).toBeFocused()
-  await expect(page.getByRole('combobox',{ name:'Action' })).toHaveCount(0)
-  await editor.getByLabel('Residential address').fill('12 Market Road')
-  await editor.getByRole('button',{ name:'Save application draft' }).click()
-  await expect(page.getByText('Application draft saved.')).toBeVisible()
+  await expect(page.getByRole('button',{ name:'Fill application for client' })).toHaveCount(0)
+  await expect(page.getByRole('combobox',{ name:'Action' })
+    .getByRole('option',{ name:'Submit application and KYC' })).toHaveCount(0)
+  await expect(page.getByLabel('Residential address')).toHaveCount(0)
+
   await signInFixture(page,baseURL!,'customer')
   await page.goto('/transactions/' + id)
-  await expect(fill).toHaveCount(0)
   await page.getByRole('combobox',{ name:'Action' }).selectOption({ label:'Submit application and KYC' })
-  await expect(page.getByLabel('Residential address')).toHaveValue('12 Market Road')
+  await expect(page.getByLabel('Residential address')).toBeEditable()
   await expect(page.getByLabel('Signature (full name)')).toBeEmpty()
+  await page.getByRole('radio',{ name:'Download, sign and upload a copy' }).check()
+  await expect(page.getByRole('button',{ name:'Save details and download application form' })).toBeVisible()
+  await expect(page.getByLabel(/Signed application copy/)).toBeVisible()
+  await page.getByRole('radio',{ name:'Type your full name' }).check()
+  await expect(page.getByLabel('Signature (full name)')).toBeVisible()
+})
+
+test('a client can choose typed-name or signed-copy offer acceptance', async ({ page,baseURL }) => {
+  const id = '00000000-0000-4000-8000-000000000111'
+  const offerId = '00000000-0000-4000-8000-000000000181'
+  await page.route('**/api/transactions/' + id,route => route.fulfill({ json:{
+    sale:{ id,reference_number:'TRX-2026-01',stage:'offer_letter',standard_price:100000,final_price:85000,
+      application_status:'reviewed',offer_status:'issued',agreement_status:null,
+      property_projects:{ name:'Oak Court',location:'Abuja' } },
+    identity:{ full_name:'Tobi Lawal',email:'tobi@example.test' },
+    offer:{ id:offerId,status:'issued',issued_at:'2026-12-10T12:00:00Z',offer_reference:'H7-OFFER-1',version:1,
+      customer_name:'Tobi Lawal',customer_address:'14 Cedar Avenue',project_name:'Oak Court',interested_unit:'Plot 20',
+      agreed_price:85000,payment_arrangement:'Outright payment',terms:'',hasSignedCopy:false,acceptance_method:null,
+      area_sqm:500,property_type:'Land',property_location:'Abuja',unit_count:null,payment_account:null },
+    payments:[],documents:[],history:[],activity:[],verified:0,balance:85000,
+  } }))
+  await signInFixture(page,baseURL!,'customer')
+  await page.goto('/transactions/' + id)
+  await page.getByRole('combobox',{ name:'Action' }).selectOption({ label:'Sign and accept offer letter' })
+  await expect(page.getByLabel('Full name to sign the offer')).toBeVisible()
+  await page.getByRole('radio',{ name:'Download, sign and upload a copy' }).check()
+  await expect(page.getByRole('button',{ name:'Download offer letter to sign' })).toBeVisible()
+  await expect(page.getByLabel(/Signed offer copy/)).toBeVisible()
+  await expect(page.getByRole('button',{ name:'Preview signed offer copy' })).toHaveCount(0)
 })
 
 test('the Director can counter, approve the agreed price, and hand off the application to the IA', async ({ page,baseURL }) => {

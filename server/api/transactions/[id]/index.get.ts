@@ -45,8 +45,8 @@ export default defineEventHandler(async (event) => {
     financeRestricted
       ? empty
       : readWithOptionalColumns('application_forms',
-          'id,status,full_name,email,phone,address,id_type,id_number,next_of_kin_name,next_of_kin_phone,next_of_kin_relationship,payment_arrangement,signature_name,declaration_accepted,supporting_path,passport_path,customer_correction',
-          ['kyc_details','advisor_signed_copy'],
+          'id,status,full_name,email,phone,address,id_type,id_number,next_of_kin_name,next_of_kin_phone,next_of_kin_relationship,payment_arrangement,signature_name,signature_method,declaration_accepted,supporting_path,passport_path,customer_correction',
+          ['kyc_details','advisor_signed_copy','signature_method'],
           columns => admin.from('application_forms').select(columns).eq('transaction_id', sale.id).maybeSingle()
             .overrideTypes<Partial<ApplicationRow>, { merge:false }>()),
     financeRestricted
@@ -143,7 +143,9 @@ export default defineEventHandler(async (event) => {
         next_of_kin_name: applicationData.next_of_kin_name, next_of_kin_phone: applicationData.next_of_kin_phone,
         next_of_kin_relationship: applicationData.next_of_kin_relationship, payment_arrangement: applicationData.payment_arrangement,
         kyc_details: applicationData.kyc_details,
-        signature_name: applicationData.signature_name, hasFile: !!applicationData.supporting_path, hasPassport: !!applicationData.passport_path,
+        signature_name: applicationData.signature_name, signatureMethod: applicationData.signature_method,
+        hasFile: !!applicationData.supporting_path, hasSignedCopy: applicationData.signature_method === 'signed_copy' && !!applicationData.supporting_path,
+        hasPassport: !!applicationData.passport_path,
       } : {}),
     } : null,
     payments: paymentData.map(({ evidence_path, payment_receipts, verification_remarks, ...payment }) => ({

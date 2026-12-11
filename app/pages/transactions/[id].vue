@@ -34,17 +34,15 @@ const { data, status, error, refresh } = await useLazyAsyncData(endpoint + '-' +
 const choices = computed(() => data.value ? transactionActions(data.value, auth.role) : [])
 const counterofferAction = computed(() => choices.value.find(action => action.command === 'director_counteroffer'))
 const directorApproval = computed(() => choices.value.find(action => action.command === 'director_approve'))
-const advisorDraft = computed(() => choices.value.find(action => action.command === 'application_save_draft'))
 const offerIssueAction = computed(() => choices.value.find(action => action.command === 'offer_issue'))
 const offerSignAction = computed(() => choices.value.find(action => action.command === 'offer_accept'))
 const applicationHandoff = computed(() => data.value?.identity?.email
   ? choices.value.find(action => action.command === 'application_open') : undefined)
 const otherActions = computed(() => choices.value.filter(action =>
-  !['director_counteroffer','director_approve','application_save_draft'].includes(action.command) && action !== applicationHandoff.value))
+  !['director_counteroffer','director_approve'].includes(action.command) && action !== applicationHandoff.value))
 const selection = ref('')
 const selected = computed(() => choices.value.find(action => (action.recordId ?? '') + action.command === selection.value))
 const counterofferOpen = computed(() => selected.value?.command === 'director_counteroffer')
-const advisorDraftOpen = computed(() => selected.value?.command === 'application_save_draft')
 const approvalPrice = computed(() => {
   const item = data.value?.concession
   if (item?.status === 'awaiting_customer_acceptance') return item.approved_amount
@@ -57,10 +55,7 @@ const counterofferButton = ref<HTMLButtonElement>()
 const approvalButton = ref<HTMLButtonElement>()
 const offerTerms = ref<HTMLTextAreaElement>()
 const offerSigner = ref<HTMLInputElement>()
-const applicationAddress = ref<HTMLInputElement>()
-const advisorDraftButton = ref<HTMLButtonElement>()
 const feedback = ref('')
-const draftFeedback = ref('')
 const busy = ref(false)
 const attaching = ref<File>()
 const passport = ref<File>()
@@ -68,7 +63,9 @@ const paymentId = ref('')
 const form = reactive({
   amount: '', reference: '', paymentType: 'installment', reason: '', comment: '', terms: '', title: '',
   address: '', idType: '', idNumber: '', kinName: '', kinPhone: '', kinRelationship: '',
-  signature: '', signerName: '', arrangement: '', declaration: false, clientEmail:'', kyc: {} as ApplicationKyc,
+  signature: '', signatureMethod: 'typed_name' as 'typed_name' | 'signed_copy',
+  signerName: '', offerSignatureMethod: 'typed_name' as 'typed_name' | 'signed_copy',
+  arrangement: '', declaration: false, clientEmail:'', kyc: {} as ApplicationKyc,
 })
 
 watch(selection, () => {
@@ -87,7 +84,9 @@ watch(selection, () => {
     kinPhone: data.value?.application?.next_of_kin_phone ?? '',
     kinRelationship: data.value?.application?.next_of_kin_relationship ?? '',
     signature: data.value?.application?.signature_name ?? '',
+    signatureMethod: 'typed_name',
     signerName: '',
+    offerSignatureMethod: 'typed_name',
     arrangement: data.value?.application?.payment_arrangement ?? data.value?.prospect?.payment_arrangement ?? '',
     clientEmail:data.value?.identity?.email ?? '',
     kyc:{ ...data.value?.application?.kyc_details },
@@ -105,14 +104,6 @@ async function cancelCounteroffer() {
   selection.value = ''
   await nextTick()
   counterofferButton.value?.focus()
-}
-
-async function showAdvisorDraft(open: boolean) {
-  if (open) draftFeedback.value = ''
-  selection.value = open ? 'application_save_draft' : ''
-  await nextTick()
-  if (open) applicationAddress.value?.focus()
-  else advisorDraftButton.value?.focus()
 }
 
 async function openOfferTerms() {
@@ -152,7 +143,8 @@ function pickPassport(event:Event) {
 }
 
 async function uploadAttachment(file:File,bucket:string) {
-  if (file.size > 3 * 1024 * 1024) throw new Error('Upload a file under 3 MB.')
+  const limit = ['application-documents','signed-offer-letters'].includes(bucket) ? 12 : 3
+  if (file.size > limit * 1024 * 1024) throw new Error('Upload a file under ' + limit + ' MB.')
   const session = (await client.auth.getSession()).data.session
   if (!session) throw new Error('Your session has expired.')
   const body = new FormData()
@@ -169,22 +161,27 @@ async function submit() {
 
 async function submitAction(action: typeof selected.value, clientAgreed = false) {
   if (!action || busy.value) return
-  const message = action.command === 'application_save_draft' ? draftFeedback : feedback
+  const command = action.command === 'offer_accept' && form.offerSignatureMethod === 'signed_copy'
+    ? 'offer_record_signature' : action.command
+  const message = feedback
   const price = action.command === 'director_approve' ? approvalPrice.value
     : ['customer_accept','customer_decline'].includes(action.command) ? data.value?.concession?.approved_amount : undefined
   if (clientAgreed && price == null) return
   const confirmation = clientAgreed
     ? 'Approve ' + formatNaira(price) + ' and move to Application? Confirm that the client has agreed to this price.'
     : action.label + (price == null ? '' : ' of ' + formatNaira(price)) + '?'
-  if (action.command !== 'application_save_draft' && !window.confirm(confirmation)) return
+  if (!window.confirm(confirmation)) return
   busy.value = true
   message.value = ''
   try {
     if (passport.value && !['image/jpeg','image/png','image/webp'].includes(passport.value.type)) {
       throw new Error('Choose a JPG, PNG or WebP passport photograph.')
     }
+    const uploadBucket = command === 'offer_record_signature' ? 'signed-offer-letters'
+      : action.command === 'application_submit' && form.signatureMethod === 'signed_copy' ? 'application-documents'
+        : action.bucket
     const [path,passportPath] = await Promise.all([
-      action.bucket && attaching.value ? uploadAttachment(attaching.value,action.bucket) : undefined,
+      uploadBucket && attaching.value ? uploadAttachment(attaching.value,uploadBucket) : undefined,
       passport.value ? uploadAttachment(passport.value,'application-documents') : undefined,
     ])
     const body = {
@@ -192,14 +189,10 @@ async function submitAction(action: typeof selected.value, clientAgreed = false)
       reason: form.reason || undefined, terms: form.terms || undefined, title: form.title || undefined,
       reference: form.reference || undefined, paymentType: form.paymentType, path, passportPath,
       clientEmail: action.command === 'application_open' ? form.clientEmail || undefined : undefined,
-      signerName: action.command === 'offer_accept' ? form.signerName : undefined,
+      signerName: command === 'offer_accept' ? form.signerName : undefined,
       recordId: ['payment_verify','payment_reject'].includes(action.command) ? paymentId.value : action.recordId, version: data.value?.agreement?.version,
-      application: ['application_submit','kyc_record'].includes(action.command) ? form : undefined,
-      kyc: ['application_submit','kyc_record','application_save_draft'].includes(action.command) ? form.kyc : undefined,
-      applicationDraft: action.command === 'application_save_draft' ? {
-        address: form.address, idType: form.idType, idNumber: form.idNumber, kinName: form.kinName,
-        kinPhone: form.kinPhone, kinRelationship: form.kinRelationship, arrangement: form.arrangement,
-      } : undefined,
+      application: action.command === 'application_submit' ? form : undefined,
+      kyc: action.command === 'application_submit' ? form.kyc : undefined,
     }
     if (action.command === 'submit_concession') {
       await request('/api/concessions', { method: 'POST', body: {
@@ -210,15 +203,12 @@ async function submitAction(action: typeof selected.value, clientAgreed = false)
         method: 'POST', body: { ...body, action: action.command, clientAgreed: clientAgreed || undefined },
       })
     } else {
-      await request(endpoint + '/action', { method: 'POST', body: { ...body, command: action.command } })
+      await request(endpoint + '/action', { method: 'POST', body: { ...body, command } })
     }
     selection.value = ''
     await refresh()
     await nextTick()
-    message.value = action.command === 'application_save_draft'
-      ? 'Application draft saved. The client can review and submit it in their portal.'
-      : 'Transaction updated.'
-    if (action.command === 'application_save_draft') advisorDraftButton.value?.focus()
+    message.value = 'Transaction updated.'
   } catch (error) {
     const response = error && typeof error === 'object' && 'data' in error
       ? error.data as { data?:{ detail?:string } } | undefined : undefined
@@ -230,11 +220,61 @@ async function submitAction(action: typeof selected.value, clientAgreed = false)
 
 async function download(kind: string, recordId: string) {
   try {
+    if (kind === 'signed_offer' || kind === 'signed_application') {
+      const file = await pdfFile(kind,recordId)
+      saveBlob(file,kind === 'signed_offer' ? 'signed-offer-copy' : 'signed-application-copy')
+      return
+    }
     const result = await request<{ url: string }>(endpoint + '/document', { query: { kind, recordId } })
     window.location.assign(result.url)
   } catch {
     feedback.value = 'The document could not be downloaded.'
   }
+}
+
+function saveBlob(file: Blob, filename: string) {
+  const url = URL.createObjectURL(file)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename + (file.type === 'application/pdf' ? '.pdf' : '.webp')
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+async function downloadPdf(kind: 'application' | 'offer', recordId: string) {
+  try {
+    const file = await pdfFile(kind,recordId)
+    saveBlob(file,kind === 'application' ? 'application-form' : 'offer-letter')
+  } catch {
+    feedback.value = 'The document could not be downloaded.'
+  }
+}
+
+async function downloadApplicationForSigning() {
+  if (!data.value?.application) return
+  try {
+    await request(endpoint + '/application-draft', {
+      method:'PUT',
+      body:{ application:{
+        address:form.address, idType:form.idType, idNumber:form.idNumber,
+        kinName:form.kinName, kinPhone:form.kinPhone, kinRelationship:form.kinRelationship,
+        arrangement:form.arrangement,
+      } },
+    })
+    const file = await pdfFile('application',data.value.application.id)
+    saveBlob(file,'application-form')
+    await refresh()
+    feedback.value = 'Application details saved. Sign the downloaded form and upload it here.'
+  } catch (error) {
+    const response = error && typeof error === 'object' && 'data' in error
+      ? error.data as { data?:{ detail?:string } } | undefined : undefined
+    feedback.value = response?.data?.detail ?? (error instanceof Error ? error.message : 'The application form could not be downloaded.')
+  }
+}
+
+async function downloadOfferForSigning() {
+  if (!data.value?.offer) return
+  await downloadPdf('offer',data.value.offer.id)
 }
 
 async function copyApplicationLink() {
@@ -250,7 +290,7 @@ const applicationPreview = ref<HTMLDialogElement>()
 const applicationPreviewUrl = ref('')
 const previewLoading = ref(false)
 const previewError = ref('')
-const previewTitles = { application:'Saved application preview', offer:'Offer letter preview', signed_offer:'Signed offer copy preview', agreement:'Sales agreement preview', allocation_map:'Allocation map preview', payment:'Transaction receipt preview', receipt:'Company receipt preview' }
+const previewTitles = { application:'Saved application preview', signed_application:'Signed application copy preview', offer:'Offer letter preview', signed_offer:'Signed offer copy preview', agreement:'Sales agreement preview', allocation_map:'Allocation map preview', payment:'Transaction receipt preview', receipt:'Company receipt preview' }
 const previewIsImage = ref(false)
 const previewKind = ref<keyof typeof previewTitles>('application')
 const previewRecordId = ref('')
@@ -351,7 +391,7 @@ watch([allocationMapSection, () => route.hash], ([section, hash]) => {
 async function pdfFile(kind: string, recordId: string) {
   const { data } = await client.auth.getSession()
   if (!data.session) throw new Error('Your session has expired.')
-  return $fetch<Blob>(endpoint + (kind === 'signed_offer' ? '/document' : '/pdf'), {
+  return $fetch<Blob>(endpoint + (kind === 'signed_offer' || kind === 'signed_application' ? '/document' : '/pdf'), {
     query: { kind, recordId }, responseType: 'blob',
     headers: { Authorization: 'Bearer ' + data.session.access_token },
   })
@@ -409,10 +449,10 @@ function label(value: string) {
       <h1>{{ data.sale.property_projects?.name || 'Property transaction' }}</h1>
       <p>{{ [data.sale.property_projects?.location, data.prospect?.interested_unit, data.prospect?.area_sqm && data.prospect.area_sqm + ' m²'].filter(Boolean).join(' · ') }}</p>
       <p class="flex flex-wrap items-center gap-2 text-[#435c50]">Current stage <strong class="rounded-md bg-[#e7f2eb] px-2 py-0.5 text-[#234d3c]">{{ saleStages[data.sale.stage as keyof typeof saleStages] || label(data.sale.stage) }}</strong></p>
-      <nav v-if="otherActions.length || counterofferAction || directorApproval || advisorDraft || data.application || data.offer || data.payments.length || data.allocationMap || data.agreement || data.documents.length || data.history.length" class="flex flex-wrap items-center gap-x-4 gap-y-2 [&>a]:font-semibold [&>a]:underline [&>a]:underline-offset-4" aria-label="Transaction sections">
-        <a v-if="otherActions.length && !counterofferOpen && !advisorDraftOpen" href="#transaction-actions">Available actions</a>
+      <nav v-if="otherActions.length || counterofferAction || directorApproval || data.application || data.offer || data.payments.length || data.allocationMap || data.agreement || data.documents.length || data.history.length" class="flex flex-wrap items-center gap-x-4 gap-y-2 [&>a]:font-semibold [&>a]:underline [&>a]:underline-offset-4" aria-label="Transaction sections">
+        <a v-if="otherActions.length && !counterofferOpen" href="#transaction-actions">Available actions</a>
         <a v-if="counterofferAction || directorApproval" href="#transaction-concession">Concession decision</a>
-        <a v-if="advisorDraft || (data.application && canPreviewApplication)" href="#client-kyc">Application and KYC</a>
+        <a v-if="data.application && canPreviewApplication" href="#client-kyc">Application and KYC</a>
         <a v-if="data.offer" href="#client-offer">Offer letter</a>
         <a v-if="data.payments.length" href="#client-payments">Payments and receipts</a>
         <a v-if="data.allocationMap" href="#client-project-map">Project map</a>
@@ -604,7 +644,7 @@ function label(value: string) {
         <a v-if="data.payments.length" href="#client-payments">Payments and receipts</a>
       </nav>
     </section>
-    <section v-if="otherActions.length && !counterofferOpen && !advisorDraftOpen" id="transaction-actions" :class="panel" class="scroll-mt-20">
+    <section v-if="otherActions.length && !counterofferOpen" id="transaction-actions" :class="panel" class="scroll-mt-20">
       <h2>Available actions</h2>
       <p>Choose what you want to do at this stage.</p>
       <form class="grid gap-3" @submit.prevent="submit">
@@ -624,10 +664,29 @@ function label(value: string) {
               'record_standard_acceptance','record_approved_price_acceptance','handover_record','transfer_record'].includes(selected.command)" />
           </label>
           <label v-if="selected.terms">Additional offer terms (optional) <textarea ref="offerTerms" v-model="form.terms" maxlength="4000" /></label>
-          <label v-if="selected.command === 'offer_accept'">Full name to sign the offer
-            <input ref="offerSigner" v-model.trim="form.signerName" required maxlength="150" autocomplete="name">
-            <small>Entering your name and submitting records your acceptance of this offer.</small>
-          </label>
+          <fieldset v-if="selected.command === 'offer_accept'" class="grid gap-3">
+            <legend>How would you like to sign the offer?</legend>
+            <label class="flex items-center gap-2">
+              <input v-model="form.offerSignatureMethod" type="radio" value="typed_name">
+              Type your full name
+            </label>
+            <label class="flex items-center gap-2">
+              <input v-model="form.offerSignatureMethod" type="radio" value="signed_copy">
+              Download, sign and upload a copy
+            </label>
+            <label v-if="form.offerSignatureMethod === 'typed_name'">Full name to sign the offer
+              <input ref="offerSigner" v-model.trim="form.signerName" required maxlength="150" autocomplete="name">
+              <small>Entering your name and submitting records your acceptance of this offer.</small>
+            </label>
+            <template v-else>
+              <button type="button" class="w-fit font-semibold text-brand underline" @click="downloadOfferForSigning">
+                Download offer letter to sign
+              </button>
+              <label>Signed offer copy (PDF up to 3 MB; images up to 12 MB and compressed automatically)
+                <input :key="selection + '-signed-offer'" type="file" accept="application/pdf,image/png,image/jpeg,image/webp" required @change="pickFile">
+              </label>
+            </template>
+          </fieldset>
           <label v-if="selected.command === 'application_open'">Client email for portal access
             <input v-model.trim="form.clientEmail" :readonly="!!data.identity?.email" type="email" maxlength="254">
           </label>
@@ -649,7 +708,7 @@ function label(value: string) {
           </label>
           <button v-if="['payment_verify','payment_reject'].includes(selected.command) && data.payments.some(payment => payment.id === paymentId && payment.hasFile)"
             :class="primaryButton" type="button" :disabled="previewLoading" @click="previewDocument('payment',paymentId)">View transaction receipt</button>
-          <template v-if="['application_submit','kyc_record'].includes(selected.command)">
+          <template v-if="selected.command === 'application_submit'">
             <ApplicationKycFields v-model="form.kyc" />
             <div :class="cards">
               <label>Residential address <input v-model="form.address" required maxlength="300"></label>
@@ -659,17 +718,36 @@ function label(value: string) {
               <label>Next of kin phone <input v-model="form.kinPhone" required maxlength="30"></label>
               <label>Relationship <input v-model="form.kinRelationship" required maxlength="100"></label>
               <PaymentPlanSelect v-if="data.sale.stage === 'application'" v-model="form.arrangement" :saved-plan="data.application?.payment_arrangement" />
-              <label>{{ selected.command === 'kyc_record' ? 'Client name on the signed KYC' : 'Signature (full name)' }}
-                <input v-model="form.signature" required maxlength="150"></label>
             </div>
-            <label :class="passportUpload">Passport photograph (JPG, PNG or WebP, up to 3 MB)
+            <fieldset class="grid gap-3">
+              <legend>How would you like to sign the application?</legend>
+              <label class="flex items-center gap-2">
+                <input v-model="form.signatureMethod" type="radio" value="typed_name">
+                Type your full name
+              </label>
+              <label class="flex items-center gap-2">
+                <input v-model="form.signatureMethod" type="radio" value="signed_copy">
+                Download, sign and upload a copy
+              </label>
+              <label v-if="form.signatureMethod === 'typed_name'">Signature (full name)
+                <input v-model="form.signature" required maxlength="150"></label>
+              <template v-else>
+                <button type="button" class="w-fit font-semibold text-brand underline" @click="downloadApplicationForSigning">
+                  Save details and download application form
+                </button>
+                <label>Signed application copy (PDF up to 3 MB; images up to 12 MB and compressed automatically)
+                  <input :key="selection + '-signed-application'" type="file" accept="application/pdf,image/png,image/jpeg,image/webp" required @change="pickFile">
+                </label>
+              </template>
+            </fieldset>
+            <label :class="passportUpload">Passport photograph (JPG, PNG or WebP, up to 12 MB; compressed automatically)
               <input :key="selection + '-passport'" type="file" accept="image/png,image/jpeg,image/webp"
                 :required="!data.application?.hasPassport" @change="pickPassport">
             </label>
             <label class="grid cursor-pointer grid-cols-[1.15rem_minmax(0,1fr)] items-start gap-3 rounded-lg border border-line bg-paper p-4">
               <input class="mt-0.5! size-[1.15rem]! p-0! accent-brand" v-model="form.declaration" type="checkbox" required>
               <span class="grid gap-1"><strong>Declaration</strong>
-                <span class="font-normal">{{ selected.command === 'kyc_record' ? 'I confirm that I entered these details from the signed client copy.' : 'I confirm that the information in this application is accurate.' }}</span>
+                <span class="font-normal">I confirm that the information in this application is accurate.</span>
               </span>
             </label>
           </template>
@@ -683,39 +761,21 @@ function label(value: string) {
     </section>
     <p v-if="feedback" role="status">{{ feedback }}</p>
 
-    <section v-if="advisorDraft || (data.application && canPreviewApplication)" id="client-kyc" :class="panel" class="scroll-mt-20">
-      <h2 v-if="advisorDraft">Application and KYC</h2>
-      <p v-if="draftFeedback" role="status">{{ draftFeedback }}</p>
-      <div v-if="advisorDraft && !advisorDraftOpen">
-        <button ref="advisorDraftButton" :class="primaryButton" type="button" :disabled="busy" @click="showAdvisorDraft(true)">
-          Fill application for client
-        </button>
-      </div>
-      <form v-if="advisorDraftOpen" class="grid gap-3" aria-label="Client application draft" @submit.prevent="submit">
-        <p>Enter the KYC details and attach the client’s passport photograph if available. The client can review and submit the draft in their portal.</p>
-        <div :class="cards">
-          <label>Residential address <input ref="applicationAddress" v-model="form.address" maxlength="300"></label>
-          <IdentificationTypeSelect v-model="form.idType" :saved-type="data.application?.id_type" />
-          <label>Identification number <input v-model="form.idNumber" maxlength="100"></label>
-          <label>Next of kin <input v-model="form.kinName" maxlength="150"></label>
-          <label>Next of kin phone <input v-model="form.kinPhone" maxlength="30"></label>
-          <label>Relationship <input v-model="form.kinRelationship" maxlength="100"></label>
-          <PaymentPlanSelect v-model="form.arrangement" :saved-plan="data.application?.payment_arrangement ?? data.prospect?.payment_arrangement" />
-        </div>
-        <ApplicationKycFields v-model="form.kyc" />
-        <label :class="passportUpload">Passport photograph (JPG, PNG or WebP, up to 3 MB)
-          <input type="file" accept="image/png,image/jpeg,image/webp" @change="pickPassport">
-          <small v-if="data.application?.hasPassport">A photograph is already saved.</small>
-        </label>
-        <div class="flex flex-wrap items-center gap-4">
-          <button :class="primaryButton" :disabled="busy">Save application draft</button>
-          <button type="button" :disabled="busy" @click="showAdvisorDraft(false)">Cancel</button>
-        </div>
-      </form>
+    <section v-if="data.application && canPreviewApplication" id="client-kyc" :class="panel" class="scroll-mt-20">
+      <h2>Application and KYC</h2>
       <div v-if="data.application && canPreviewApplication">
-        <button :class="primaryButton" type="button" :disabled="previewLoading" @click="previewDocument('application',data.application.id)">
-          Preview application form
-        </button>
+        <div class="flex flex-wrap gap-3">
+          <button :class="primaryButton" type="button" :disabled="previewLoading" @click="previewDocument('application',data.application.id)">
+            Preview application form
+          </button>
+          <button type="button" class="font-semibold text-brand underline" @click="downloadPdf('application',data.application.id)">
+            Download application form
+          </button>
+          <button v-if="data.application.hasSignedCopy" type="button" class="font-semibold text-brand underline"
+            :disabled="previewLoading" @click="previewDocument('signed_application',data.application.id)">Preview signed application copy</button>
+          <button v-if="data.application.hasSignedCopy" type="button" class="font-semibold text-brand underline"
+            @click="download('signed_application',data.application.id)">Download signed application copy</button>
+        </div>
       </div>
     </section>
 
@@ -748,8 +808,11 @@ function label(value: string) {
       <div v-if="['offer','signed_offer'].includes(previewKind) && data.offer" class="mb-3 flex flex-wrap items-center gap-3">
         <button v-if="previewKind === 'offer' && previewRecordId === data.offer.id && offerSignAction"
           :class="primaryButton" type="button" :disabled="busy || previewLoading" @click="openOfferSignature">Sign offer</button>
+        <button v-if="previewKind === 'offer' && previewRecordId === data.offer.id"
+          type="button" class="font-semibold text-brand underline" @click="downloadPdf('offer',data.offer.id)">Download offer letter</button>
         <button v-if="previewKind === 'offer' && data.offer.hasSignedCopy && (['customer','ia','admin_officer','legal_officer'].includes(auth.role) || (auth.role === 'finance_officer' && !!data.financeAccess?.hasFullAccess))"
           type="button" :disabled="previewLoading" @click="previewDocument('signed_offer',data.offer.id)">Preview signed offer copy</button>
+        <button v-if="previewKind === 'signed_offer'" type="button" @click="download('signed_offer',data.offer.id)">Download signed offer copy</button>
         <button v-if="previewKind === 'signed_offer'" type="button" :disabled="previewLoading" @click="previewDocument('offer',data.offer.id)">Back to offer letter</button>
         <details v-if="data.offerHistory?.some(letter => letter.id !== data?.offer?.id)">
           <summary>Offer letter versions</summary>

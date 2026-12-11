@@ -17,7 +17,7 @@ export interface TransactionDetail {
   application: {
     id: string; status: string; full_name: string; email: string; phone: string; address: string; id_type: string; id_number: string
     next_of_kin_name: string; next_of_kin_phone: string; next_of_kin_relationship: string; signature_name: string
-    payment_arrangement: string; hasFile: boolean; hasPassport:boolean
+    payment_arrangement: string; signatureMethod?: 'typed_name' | 'signed_copy'; hasFile: boolean; hasSignedCopy:boolean; hasPassport:boolean
     customer_correction?: string
     kyc_details?: ApplicationKyc
     advisor_signed_copy?: boolean
@@ -102,10 +102,6 @@ export function transactionActions(data: TransactionDetail, role: RoleKey): Acti
     if (sale.stage === 'offer_letter' && ['submitted','resubmitted','reviewed'].includes(application?.status ?? '')) {
       actions.push({ command:offer ? 'offer_reissue' : 'offer_issue',label:offer ? 'Generate revised offer letter' : 'Generate offer letter',terms:true })
     }
-    if (sale.stage === 'application' && (canSubmitKyc || (!application && sale.application_status === 'draft'))) {
-      actions.push({ command:'application_save_draft',label:'Save application draft' })
-    }
-    if (canSubmitKyc) actions.push({ command:'kyc_record',label:'Submit application from signed client copy' })
     if (sale.stage === 'sales_agreement' && (!agreement || ['draft','returned'].includes(agreement.status))) {
       actions.push({ command: 'agreement_submit', label: 'Complete and submit sales agreement form', comment: true })
     }

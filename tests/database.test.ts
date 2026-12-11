@@ -312,7 +312,7 @@ test('the same concession stays open through revised offers and approval only ad
     .toEqual([{ id:target }])
 })
 
-test('the Director can approve an agreed price and open the Application stage in one action', async () => {
+test('only the customer can complete and submit the application after the Director opens the stage', async () => {
   const { rows } = await execute('ia','SELECT erp_register_portal_prospect($1) AS result',[{
     projectId:project, fullName:'Customer Example', email:'customer@test.invalid', phone:'08011112222',
     propertyType:'Land', leadSource:'Call',
@@ -322,27 +322,32 @@ test('the Director can approve an agreed price and open the Application stage in
   await execute('director','SELECT erp_concession($1,$2,$3)',[target,'director_approve',{ amount:82,clientAgreed:true }])
   expect((await execute('customer','SELECT stage,final_price FROM property_transactions WHERE id=$1',[target])).rows)
     .toEqual([{ stage:'application',final_price:'82.00' }])
+  await execute('ia','SELECT erp_sales_action($1,$2,$3)',[target,'application_open',{}])
   const details = { address:'Abuja',idType:'National ID card',idNumber:'TEST',kinName:'Example Contact',
     kinPhone:'08011112222',kinRelationship:'Sibling',arrangement:'6 months' }
-  const path = target+'/'+ids.ia+'/support.pdf'
-  const passportPath = target+'/'+ids.ia+'/photo.jpg'
-  await db.query("INSERT INTO storage.objects VALUES('application-documents',$1),('application-documents',$2)",[path,passportPath])
-  const save = (actor:string,attachments:object) => execute(actor,'SELECT erp_save_application_kyc($1,$2,$3)',[
-    target,'application_save_draft',{ applicationDraft:details,kyc:{ nationality:'Nigerian' },...attachments },
-  ])
-  await expect(save('another',{ path,passportPath })).rejects.toThrow('Only the assigned advisor')
-  await expect(save('ia',{ path:target+'/'+ids.customer+'/missing.pdf',passportPath })).rejects.toThrow('Invalid KYC attachment')
-  await save('ia',{ path,passportPath })
-  expect((await db.query('SELECT status,passport_path,supporting_path,signature_name FROM application_forms WHERE transaction_id=$1',[target])).rows)
-    .toEqual([{ status:'draft',passport_path:passportPath,supporting_path:path,signature_name:null }])
+  const passportPath = target+'/'+ids.customer+'/photo.jpg'
+  await db.query("INSERT INTO storage.objects VALUES('application-documents',$1)",[passportPath])
+  await expect(execute('ia','SELECT erp_save_application_draft($1,$2)',[target,details])).rejects.toThrow(/permission denied/)
+  await expect(execute('ia','UPDATE application_forms SET address=$1 WHERE transaction_id=$2',['Advisor-entered address',target]))
+    .rejects.toThrow(/permission denied/)
+  await expect(execute('ia','SELECT erp_save_application_kyc($1,$2,$3)',[
+    target,'application_save_draft',{ applicationDraft:details,kyc:{ nationality:'Nigerian' } },
+  ])).rejects.toThrow('Only the client can complete and submit the application')
+  expect((await db.query('SELECT address,status,signature_name FROM application_forms WHERE transaction_id=$1',[target])).rows)
+    .toEqual([{ address:null,status:'draft',signature_name:null }])
+  await expect(execute('ia','SELECT erp_save_client_application_draft($1,$2)',[target,{ application:details }]))
+    .rejects.toThrow('Only the client can complete the application')
+  await execute('customer','SELECT erp_save_client_application_draft($1,$2)',[target,{ application:details }])
+  expect((await db.query('SELECT address,id_type,status FROM application_forms WHERE transaction_id=$1',[target])).rows)
+    .toEqual([{ address:'Abuja',id_type:'National ID card',status:'draft' }])
   await execute('customer','SELECT erp_save_application_kyc($1,$2,$3)',[target,'application_submit',{
-    application:{ ...details,declaration:true,signature:'Customer Example' },kyc:{ nationality:'Nigerian' },
+    application:{ ...details,declaration:true,signature:'Customer Example',signatureMethod:'typed_name' },passportPath,kyc:{ nationality:'Nigerian' },
   }])
   expect((await db.query('SELECT status,submitted_by FROM application_forms WHERE transaction_id=$1',[target])).rows)
     .toEqual([{ status:'submitted',submitted_by:ids.customer }])
 })
 
-test('an assigned IA submitting a signed KYC advances to offer issuance', async () => {
+test('an IA cannot submit application details, while the customer can submit and the IA can issue an approved offer', async () => {
   const registered = await execute('ia','SELECT erp_register_portal_prospect($1) AS result',[{
     projectId:project, fullName:'Customer Example', email:'customer@test.invalid', phone:'08011112222',
     propertyType:'Land', leadSource:'Call',
@@ -352,17 +357,23 @@ test('an assigned IA submitting a signed KYC advances to offer issuance', async 
     execute(role,'SELECT erp_sales_action($1,$2,$3)',[target,command,payload])
   await salesAction('ia','record_standard_acceptance',{ comment:'Accepted the company price in person.' })
   await salesAction('ia','application_open')
-  const passportPath = target+'/'+ids.ia+'/photo.jpg'
+  const passportPath = target+'/'+ids.customer+'/photo.jpg'
   await db.query("INSERT INTO storage.objects VALUES('application-documents',$1)",[passportPath])
   const application = { address:'Abuja',idType:'National ID card',idNumber:'SAMPLE',kinName:'Example Contact',
-    kinPhone:'08011112222',kinRelationship:'Sibling',arrangement:'Outright payment',signature:'Customer Example',declaration:true }
-  await expect(salesAction('ia','kyc_record',{ application:{ ...application,declaration:false },passportPath }))
-    .rejects.toThrow('Complete the application and declaration')
-  await salesAction('ia','kyc_record',{ application,passportPath })
+    kinPhone:'08011112222',kinRelationship:'Sibling',arrangement:'Outright payment',signature:'Customer Example',
+    signatureMethod:'typed_name',declaration:true }
+  await expect(salesAction('ia','kyc_record',{ application,passportPath }))
+    .rejects.toThrow('Only the client can complete and submit the application')
+  await expect(salesAction('ia','application_submit',{ application,passportPath }))
+    .rejects.toThrow('Only the customer can perform this action')
+  await execute('customer','SELECT erp_save_application_kyc($1,$2,$3)',[target,'application_submit',{
+    application,passportPath,kyc:{},
+  }])
+  await salesAction('admin_officer','application_review')
   expect((await execute('ia','SELECT stage,application_status FROM property_transactions WHERE id=$1',[target])).rows)
-    .toEqual([{ stage:'offer_letter',application_status:'submitted' }])
+    .toEqual([{ stage:'offer_letter',application_status:'reviewed' }])
   expect((await db.query('SELECT advisor_signed_copy FROM application_forms WHERE transaction_id=$1',[target])).rows)
-    .toEqual([{ advisor_signed_copy:true }])
+    .toEqual([{ advisor_signed_copy:false }])
   await expect(salesAction('ia','offer_issue',{ terms:'Sample offer terms' })).rejects.toThrow('Set the company payment account')
   await execute('super_admin','SELECT erp_set_offer_bank($1,$2,$3)',['Example Bank','Hall 7','0012345678'])
   try {
@@ -404,19 +415,20 @@ test('an application submitted by the customer enables offer issuance and verifi
     .toEqual([{ agreed_price:'85.00',status:'draft' }])
   const draft = { address:'Ibadan', idType:'Passport', idNumber:'TEST', kinName:'Test Person',
     kinPhone:'08033334444', kinRelationship:'Sibling', arrangement:'' }
-  for (const role of ['another','customer','admin_officer']) {
+  for (const role of ['another','customer','admin_officer','ia']) {
     await expect(execute(role,'SELECT erp_save_application_draft($1,$2)',[sale,draft])).rejects.toThrow()
   }
   const kyc = { dateOfBirth:'1990-01-01', nationality:'Nigerian', occupation:'Engineer', city:'Ibadan' }
-  await execute('ia','SELECT erp_save_application_kyc($1,$2,$3)',
-    [sale,'application_save_draft',{ applicationDraft:{ ...draft,idNumber:'' },kyc }])
+  await expect(execute('ia','SELECT erp_save_application_kyc($1,$2,$3)',
+    [sale,'application_save_draft',{ applicationDraft:{ ...draft,idNumber:'' },kyc }]))
+    .rejects.toThrow('Only the client can complete and submit the application')
   expect((await db.query(
     'SELECT address,id_number,declaration_accepted,signature_name,status FROM application_forms WHERE transaction_id=$1',[sale])).rows)
-    .toEqual([{ address:'Ibadan',id_number:null,declaration_accepted:false,signature_name:null,status:'draft' }])
+    .toEqual([{ address:null,id_number:null,declaration_accepted:false,signature_name:null,status:'draft' }])
   expect((await db.query('SELECT kyc_details FROM application_forms WHERE transaction_id=$1',[sale])).rows)
-    .toEqual([{ kyc_details:kyc }])
+    .toEqual([{ kyc_details:{} }])
   const application = { address:'Ibadan',idType:'Passport',idNumber:'TEST',kinName:'Test Person',kinPhone:'08033334444',
-    kinRelationship:'Sibling',signature:'Customer Example',declaration:true }
+    kinRelationship:'Sibling',signatureMethod:'signed_copy',declaration:true }
   await expect(action('customer','application_submit',{ application })).rejects.toThrow('Attach a passport photograph')
   const kycPath = sale+'/'+ids.customer+'/kyc.pdf'
   const passportPath = sale+'/'+ids.customer+'/passport.webp'
@@ -425,9 +437,12 @@ test('an application submitted by the customer enables offer issuance and verifi
     application,path:kycPath,passportPath:kycPath,kyc,
   }])).rejects.toThrow('Choose a JPG, PNG or WebP passport photograph')
   await execute('customer','SELECT erp_save_application_kyc($1,$2,$3)',[sale,'application_submit',{
-    application,passportPath,kyc,
+    application,path:kycPath,passportPath,kyc,
   }])
-  await expect(execute('ia','SELECT erp_save_application_draft($1,$2)',[sale,draft])).rejects.toThrow('not at the application stage')
+  expect((await db.query('SELECT signature_name,signature_method,supporting_path FROM application_forms WHERE transaction_id=$1',[sale])).rows)
+    .toEqual([{ signature_name:null,signature_method:'signed_copy',supporting_path:kycPath }])
+  await expect(action('ia','kyc_record',{ application,passportPath }))
+    .rejects.toThrow('Only the client can complete and submit the application')
   expect((await execute('ia','SELECT stage FROM property_transactions WHERE id=$1',[sale])).rows)
     .toEqual([{ stage:'offer_letter' }])
   await expect(action('admin_officer','offer_issue',{ terms:'Test terms' })).rejects.toThrow()
@@ -442,12 +457,12 @@ test('an application submitted by the customer enables offer issuance and verifi
   expect(issued.payment_account.account_number).toBe('0012345678')
   offer = issued.id
   await expect(action('ia','offer_record_signature',{ recordId:offer })).rejects.toThrow()
-  const signedCopy = sale+'/'+ids.ia+'/signed.pdf'
+  const signedCopy = sale+'/'+ids.customer+'/signed.pdf'
   await db.query("INSERT INTO storage.objects VALUES('signed-offer-letters',$1)",[signedCopy])
-  await expect(action('ia','offer_record_signature',{ recordId:offer,path:signedCopy })).rejects.toThrow('Only the client')
-  await action('customer','offer_accept',{ recordId:offer,signerName:'Customer Example' })
-  expect((await db.query('SELECT acceptance_method FROM offer_letters WHERE id=$1',[offer])).rows)
-    .toEqual([{ acceptance_method:'customer_portal' }])
+  await expect(action('ia','offer_record_signature',{ recordId:offer,path:signedCopy })).rejects.toThrow('Only the customer can perform this action')
+  await action('customer','offer_record_signature',{ recordId:offer,path:signedCopy })
+  expect((await db.query('SELECT acceptance_method,signed_offer_path,status FROM offer_letters WHERE id=$1',[offer])).rows)
+    .toEqual([{ acceptance_method:'signed_copy',signed_offer_path:signedCopy,status:'customer_accepted' }])
   const path = sale+'/'+ids.customer+'/evidence.webp'
   await db.query("INSERT INTO storage.objects VALUES('payment-evidence',$1)",[path])
   await action('customer','payment_submit',{ path, amount:'30.00', paymentType:'installment' })
@@ -622,9 +637,11 @@ test('an application submitted by the customer enables offer issuance and verifi
   expect((await db.query('SELECT address,id_number,kyc_details,status,signature_name,passport_path FROM application_forms WHERE transaction_id=$1',[secondSale])).rows)
     .toEqual([{ address:'Ibadan', id_number:'TEST', kyc_details:kyc, status:'draft', signature_name:null, passport_path:null }])
   const stepPassport = secondSale+'/'+ids.customer+'/passport.jpg'
+  const stepApplicationCopy = secondSale+'/'+ids.customer+'/signed-application.pdf'
   const stepEvidence = secondSale+'/'+ids.customer+'/payment.webp'
-  await db.query("INSERT INTO storage.objects VALUES('application-documents',$1),('payment-evidence',$2)",[stepPassport,stepEvidence])
-  await stepAction('customer','application_submit',{ application, passportPath:stepPassport })
+  await db.query("INSERT INTO storage.objects VALUES('application-documents',$1),('application-documents',$2),('payment-evidence',$3)",
+    [stepPassport,stepApplicationCopy,stepEvidence])
+  await stepAction('customer','application_submit',{ application,path:stepApplicationCopy,passportPath:stepPassport })
   await stepAction('ia','offer_issue')
   const stepOffer = (await db.query<{ id:string; issuer_name:string }>(
     'SELECT id,issuer_name FROM offer_letters WHERE transaction_id=$1',[secondSale])).rows[0]!

@@ -2,29 +2,34 @@ import { randomUUID } from 'node:crypto'
 import sharp from 'sharp'
 import { z } from 'zod'
 
-const destinations = z.enum(['application-documents','payment-evidence','investment-documents','allocation-maps'])
+const destinations = z.enum(['application-documents','signed-offer-letters','payment-evidence','investment-documents','allocation-maps'])
 const limit = 3 * 1024 * 1024
+const compressedImageInputLimit = 12 * 1024 * 1024
 
 export default defineEventHandler(async (event) => {
   const { ctx, sale } = await requireSale(event)
   const bucket = destinations.safeParse(getQuery(event).bucket)
   if (!bucket.success) throw createError({ statusCode: 400, statusMessage: 'Invalid document category' })
   const allowed = {
-    'application-documents': ['customer','ia'].includes(ctx.role)
+    'application-documents': ctx.role === 'customer'
       && ['draft','correction_requested'].includes(sale.application_status ?? '')
       && (sale.stage === 'application' || ['issued','customer_accepted','customer_declined'].includes(sale.offer_status ?? '')),
+    'signed-offer-letters': ctx.role === 'customer'
+      && sale.stage === 'offer_letter' && sale.offer_status === 'issued',
     'payment-evidence': ['customer','ia'].includes(ctx.role) && sale.offer_status === 'customer_accepted',
     'investment-documents': ctx.role === 'legal_officer' && sale.agreement_status === 'internally_complete',
     'allocation-maps': ctx.role === 'admin_officer',
   }
   if (!allowed[bucket.data]) throw createError({ statusCode: 403, statusMessage: 'Document upload forbidden' })
+  const sourceLimit = ['application-documents','signed-offer-letters'].includes(bucket.data)
+    ? compressedImageInputLimit : limit
   const length = Number(getHeader(event, 'content-length'))
-  if (!Number.isSafeInteger(length) || length <= 0 || length > limit + 4096) {
-    throw createError({ statusCode: 413, statusMessage: 'Upload a file under 3 MB' })
+  if (!Number.isSafeInteger(length) || length <= 0 || length > sourceLimit + 4096) {
+    throw createError({ statusCode: 413, statusMessage: 'The file is too large to upload' })
   }
   const parts = await readMultipartFormData(event)
   const file = parts?.length === 1 ? parts[0] : undefined
-  if (!file?.filename || file.data.length > limit) throw createError({ statusCode: 400, statusMessage: 'A file under 3 MB is required' })
+  if (!file?.filename || file.data.length > sourceLimit) throw createError({ statusCode: 413, statusMessage: 'The file is too large to upload' })
   const prefix = file.data.subarray(0, 8).toString('hex')
   const contentType = prefix.startsWith('255044462d') ? 'application/pdf' :
     prefix.startsWith('ffd8ff') ? 'image/jpeg' :
@@ -36,6 +41,9 @@ export default defineEventHandler(async (event) => {
   }
   if (!contentType || file.type !== contentType || (['investment-documents','allocation-maps'].includes(bucket.data) && !isPdf)) {
     throw createError({ statusCode: 415, statusMessage: 'Unsupported file format' })
+  }
+  if (isPdf && file.data.length > limit) {
+    throw createError({ statusCode: 413, statusMessage: 'PDF documents must be under 3 MB' })
   }
   let bytes = file.data
   if (!isPdf) {

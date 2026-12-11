@@ -103,7 +103,7 @@ export default defineEventHandler(async (event) => {
     }
     const [application, prospect, project, advisor, payments, submission] = await Promise.all([
       admin.from('application_forms')
-        .select('full_name,email,phone,address,id_type,id_number,next_of_kin_name,next_of_kin_phone,next_of_kin_relationship,agreed_price,payment_arrangement,signature_name,status,kyc_details,passport_path')
+        .select('full_name,email,phone,address,id_type,id_number,next_of_kin_name,next_of_kin_phone,next_of_kin_relationship,agreed_price,payment_arrangement,signature_name,signature_method,status,kyc_details,passport_path')
         .eq('id',recordId).eq('transaction_id',sale.id).maybeSingle(),
       admin.from('prospects').select('property_type,interested_unit,area_sqm,lead_source').eq('id',sale.prospect_id).maybeSingle(),
       admin.from('property_projects').select('name,location,company_code').eq('id',sale.project_id).maybeSingle(),
@@ -162,6 +162,7 @@ export default defineEventHandler(async (event) => {
         [15,'Expected completion date for building',null],
       ],
       signatureFields:[
+        ['Client signature',data.signature_method === 'signed_copy' ? 'Signed copy attached' : data.signature_name],
         ['Admin name and signature',null],
         ['Account confirmation, signature and date',firstReceipt ? 'Receipt: ' + firstReceipt : null],
         ['Name and signature of IA (linked to the prospect)',advisorName],
