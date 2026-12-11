@@ -63,7 +63,7 @@ export default defineEventHandler(async (event) => {
   }
 
   let records = admin.from('construction_records')
-    .select(`id,transaction_id,customer_id,client_account_id,project_id,advisor_id,property_type,property_unit,
+    .select(`id,transaction_id,customer_id,client_account_id,project_id,advisor_id,property_type,property_unit,current_milestone_id,
       tracking_type,status,assigned_officer_id,commencement_date,expected_completion_date,overall_progress,created_at,updated_at,
       property_projects(name,location),client_accounts(account_number),customers(full_name),
       advisor:profiles!construction_records_advisor_id_fkey(first_name,last_name),

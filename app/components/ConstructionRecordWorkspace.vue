@@ -14,6 +14,7 @@ type Milestone = {
 type Document = { id:string; milestone_id:string | null; title:string; description:string; category:string; mime_type:string; file_size:number; visibility:string; created_at:string }
 type RecordDetail = {
   id:string; transaction_id:string; project_id:string; property_type:string; property_unit:string | null
+  current_milestone_id:string | null
   tracking_type:string; status:string; assigned_officer_id:string | null; commencement_date:string | null
   expected_completion_date:string | null; overall_progress:number; updated_at:string
   property_projects:{name:string;location:string} | null
@@ -56,6 +57,9 @@ const tabs = [
   { id:'notifications',label:'Management remarks' },
 ]
 const selectedId = ref('')
+const currentStageName = computed(() => data.value?.milestones.find(
+  item => item.id === data.value?.record.current_milestone_id,
+)?.name ?? 'Not set')
 const selectedMilestone = computed(() => data.value?.milestones.find(item => item.id === selectedId.value) ?? null)
 const selectedMilestoneId = computed(() => selectedMilestone.value?.id ?? '')
 const milestoneForm = reactive({
@@ -270,6 +274,7 @@ const assignedName = computed(() => data.value?.record.assigned_officer
             <div><dt class="text-sm text-[#52675b]">Property subscription</dt><dd class="font-semibold">{{ data.record.transaction_id }}</dd></div>
             <div><dt class="text-sm text-[#52675b]">Assigned advisor</dt><dd class="font-semibold">{{ data.record.advisor?.first_name }} {{ data.record.advisor?.last_name }}</dd></div>
             <div><dt class="text-sm text-[#52675b]">Project officer</dt><dd class="font-semibold">{{ assignedName }}</dd></div>
+            <div><dt class="text-sm text-[#52675b]">Current project stage</dt><dd class="font-semibold">{{ currentStageName }}</dd></div>
             <div><dt class="text-sm text-[#52675b]">Tracking type</dt><dd class="font-semibold">{{ data.record.tracking_type.replaceAll('_',' ') }}</dd></div>
             <div><dt class="text-sm text-[#52675b]">Last updated</dt><dd class="font-semibold">{{ formatDateTime(data.record.updated_at) }}</dd></div>
           </dl>

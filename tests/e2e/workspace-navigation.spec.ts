@@ -104,9 +104,29 @@ test('Project Department updates a paid prospect stage and Admin sees it read-on
   await page.getByRole('button',{ name:'Update stage' }).click()
   expect((await stageUpdate).method()).toBe('PUT')
 
+  await page.route(url => url.pathname === '/api/construction',route => route.fulfill({ json:{
+    total:1,page:1,metrics:{ total:1,active:1 },
+    records:[{
+      id:recordId,transaction_id:'00000000-0000-4000-8000-000000000194',project_id:'00000000-0000-4000-8000-000000000195',
+      customer_id:'00000000-0000-4000-8000-000000000196',client_account_id:'00000000-0000-4000-8000-000000000197',
+      advisor_id:'00000000-0000-4000-8000-000000000198',property_type:'House',property_unit:'Unit 7',
+      current_milestone_id:currentStageId,tracking_type:'building',status:'in_progress',assigned_officer_id:null,
+      commencement_date:'2026-12-01',expected_completion_date:'2027-12-01',overall_progress:20,
+      created_at:'2026-12-01T00:00:00Z',updated_at:'2026-12-10T00:00:00Z',
+      property_projects:{name:'Oak Court',location:'Ibadan'},
+      client_accounts:{account_number:'H7-00000000010'},customers:{full_name:'Amaka Obi'},
+      advisor:{first_name:'Ada',last_name:'Adesina'},assigned_officer:null,
+      construction_milestones:[
+        {id:stageId,name:'Foundation',sequence:1,status:'in_progress',progress:20,planned_completion:'2027-02-01'},
+        {id:nextStageId,name:'Roofing',sequence:2,status:'upcoming',progress:0,planned_completion:'2027-04-01'},
+      ],
+    }],
+  } }))
   await signInFixture(page,baseURL!,'admin')
   await page.goto('/dashboard/construction')
-  await expect(page.getByText('Roofing')).toBeVisible()
+  const constructionRow = page.getByRole('row').filter({ hasText:'TRX-PROJECT-001' })
+  await expect(constructionRow).toContainText('Roofing')
+  await expect(constructionRow).not.toContainText('Foundation')
   await expect(page.getByRole('combobox',{ name:/Current stage/ })).toHaveCount(0)
   expect(hydrationWarnings).toEqual([])
 

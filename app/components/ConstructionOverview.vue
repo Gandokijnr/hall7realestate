@@ -5,7 +5,8 @@ const auth = useAuthStore()
 type Milestone = { id:string; name:string; sequence:number; status:string; progress:number; planned_completion:string | null }
 type Related<T> = T | T[] | null
 type RecordRow = {
-  id:string; project_id:string; assigned_officer_id:string | null; property_type:string; property_unit:string | null; status:string; overall_progress:number
+  id:string; project_id:string; assigned_officer_id:string | null; current_milestone_id:string | null
+  property_type:string; property_unit:string | null; status:string; overall_progress:number
   commencement_date:string | null; expected_completion_date:string | null; created_at:string; updated_at:string
   property_projects:Related<{ name:string; location:string }>
   client_accounts:Related<{ account_number:string }>
@@ -58,6 +59,8 @@ function name(value:Related<{ first_name:string; last_name:string }>) {
 }
 function currentMilestone(record:RecordRow) {
   const milestones = [...record.construction_milestones].sort((a,b) => a.sequence - b.sequence)
+  const selected = milestones.find(item => item.id === record.current_milestone_id)
+  if (selected) return selected
   return milestones.find(item => ['in_progress','delayed'].includes(item.status))
     ?? milestones.find(item => item.status === 'upcoming')
     ?? milestones[milestones.length - 1]
