@@ -10,6 +10,44 @@ const panel = 'grid gap-3 rounded-xl border border-[#dce7e0] bg-white p-5'
 const primaryButton = 'inline-flex cursor-pointer justify-center rounded-lg bg-brand px-4 py-2.5 font-semibold text-white! disabled:cursor-wait disabled:opacity-55'
 const cards = 'grid grid-cols-[repeat(auto-fit,minmax(min(16rem,100%),1fr))] gap-4'
 const passportUpload = 'w-full max-w-sm rounded-lg border border-dashed border-line p-4'
+const actionGuidance: Record<string, string> = {
+  accept_standard: 'Confirm that you agree to the listed property price.',
+  submit_concession: 'Share the price the client is requesting and why they requested it.',
+  resubmit: 'Update the proposed price and send it back for review.',
+  customer_accept: 'Confirm that you agree to the approved property price.',
+  customer_decline: 'Decline the approved price if you do not want to proceed.',
+  customer_counteroffer_accept: 'Accept the latest counteroffer to continue.',
+  customer_counteroffer_decline: 'Decline the latest counteroffer.',
+  hod_forward: 'Forward the request to the Director for a decision.',
+  hod_return: 'Send the request back with the changes needed.',
+  director_approve: 'Approve the proposed price after reviewing the request.',
+  director_reject: 'Reject the proposed price and return it to the advisor.',
+  director_return: 'Return the request with the information still needed.',
+  director_counteroffer: 'Propose a different price for the client to consider.',
+  application_submit: 'Complete your details and submit the application to continue.',
+  application_review: 'Check the client’s submitted information and confirm it is correct.',
+  application_return: 'Tell the client what needs correcting in their application.',
+  offer_accept: 'Review the offer, then choose how you want to sign it.',
+  offer_decline: 'Decline this offer if you do not want to proceed with it.',
+  offer_issue: 'Prepare and send the offer letter using the reviewed application.',
+  offer_reissue: 'Prepare an updated offer letter for the client.',
+  payment_submit: 'Enter the payment amount and upload its receipt.',
+  payment_verify: 'Review the receipt and confirm the payment.',
+  payment_reject: 'Review the receipt and explain why it cannot be accepted.',
+  client_file_open: 'Create the client’s account folder after a verified payment.',
+  allocation_map_record: 'Attach the project map showing the client’s allocated plot.',
+  agreement_submit: 'Complete the sales agreement details for this transaction.',
+  agreement_admin_sign: 'Review and sign the agreement for Administration.',
+  agreement_finance_sign: 'Review and sign the agreement for Finance.',
+  agreement_admin_return: 'Return the agreement with the changes Administration needs.',
+  agreement_finance_return: 'Return the agreement with the changes Finance needs.',
+  investment_prepare: 'Upload the investment document for this transaction.',
+  investment_ready: 'Mark the prepared investment document ready for issue.',
+  investment_issue: 'Issue the investment document to the client.',
+  investment_correction: 'Tell the client what needs updating in the legal documents.',
+  handover_record: 'Record that the property handover has been completed.',
+  transfer_record: 'Record the verified transfer of property ownership.',
+}
 const auth = useAuthStore()
 const route = useRoute()
 const endpoint = '/api/transactions/' + route.params.id
@@ -51,6 +89,7 @@ const approvalPrice = computed(() => {
     : item?.proposed_amount
 })
 const counterofferForm = ref<HTMLFormElement>()
+const actionDetails = ref<HTMLFormElement>()
 const counterofferButton = ref<HTMLButtonElement>()
 const approvalButton = ref<HTMLButtonElement>()
 const offerTerms = ref<HTMLTextAreaElement>()
@@ -92,6 +131,12 @@ watch(selection, () => {
     kyc:{ ...data.value?.application?.kyc_details },
   })
 })
+
+async function selectAction(action: (typeof otherActions.value)[number]) {
+  selection.value = (action.recordId ?? '') + action.command
+  await nextTick()
+  actionDetails.value?.querySelector<HTMLElement>('input:not([type="hidden"]), textarea, select, button')?.focus()
+}
 
 async function openCounteroffer() {
   if (!counterofferAction.value || busy.value) return
@@ -645,15 +690,32 @@ function label(value: string) {
       </nav>
     </section>
     <section v-if="otherActions.length && !counterofferOpen" id="transaction-actions" :class="panel" class="scroll-mt-20">
-      <h2>Available actions</h2>
-      <p>Choose what you want to do at this stage.</p>
-      <form class="grid gap-3" @submit.prevent="submit">
-        <label>Action <select v-model="selection" required>
-          <option value="">Choose an action</option>
-          <option v-for="action in otherActions" :key="(action.recordId ?? '') + action.command"
-            :value="(action.recordId ?? '') + action.command">{{ action.label }}</option>
-        </select></label>
-        <template v-if="selected">
+      <div class="grid gap-2">
+        <span class="w-fit rounded-full bg-[#fff3d5] px-3 py-1 text-xs font-bold uppercase tracking-wide text-[#694900]">Action needed</span>
+        <h2 id="transaction-actions-heading">Choose your next step</h2>
+        <p>{{ otherActions.length === 1 ? 'There is one step ready for you.' : 'Choose the step you want to complete. Select a card to see what you need to do.' }}</p>
+      </div>
+      <div class="grid gap-3 sm:grid-cols-2" role="group" aria-labelledby="transaction-actions-heading">
+        <button v-for="action in otherActions" :key="(action.recordId ?? '') + action.command" type="button"
+          class="group flex min-h-24 items-start gap-3 rounded-xl border p-4 text-left transition hover:-translate-y-0.5 hover:border-[#759b84] hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+          :class="selection === (action.recordId ?? '') + action.command
+            ? 'border-brand bg-[#edf6f0] ring-2 ring-brand/20'
+            : 'border-[#dce7e0] bg-white hover:bg-[#f8fbf9]'"
+          :aria-pressed="selection === (action.recordId ?? '') + action.command"
+          @click="selectAction(action)">
+          <span class="mt-0.5 grid size-8 shrink-0 place-items-center rounded-full bg-[#e7f2eb] font-bold text-[#234d3c]" aria-hidden="true">
+            {{ selection === (action.recordId ?? '') + action.command ? '✓' : '>' }}
+          </span>
+          <span class="grid flex-1 gap-1">
+            <strong>{{ action.label }}</strong>
+            <small class="font-normal text-[#53665c]">{{ actionGuidance[action.command] ?? 'Complete this step to move the transaction forward.' }}</small>
+          </span>
+          <span v-if="selection === (action.recordId ?? '') + action.command" class="rounded-full bg-brand px-2 py-1 text-xs font-bold text-white">Selected</span>
+        </button>
+      </div>
+      <form v-if="selected" ref="actionDetails" class="grid gap-3 rounded-xl border border-[#dce7e0] bg-[#f8fbf9] p-4" aria-labelledby="selected-action-title" @submit.prevent="submit">
+        <h3 id="selected-action-title">{{ selected.label }}</h3>
+        <p v-if="actionGuidance[selected.command]" class="-mt-2 text-sm text-[#53665c]">{{ actionGuidance[selected.command] }}</p>
           <label v-if="selected.amount">Amount (₦) <NairaInput :key="selection" v-model="form.amount" required /></label>
           <label v-if="selected.reason">Reason <textarea v-model="form.reason" maxlength="2000" required /></label>
           <label v-if="selected.comment">{{ selected.command === 'application_return' ? 'Correction request for the customer'
@@ -755,8 +817,11 @@ function label(value: string) {
             <input :key="selection" type="file" :accept="selected.bucket === 'payment-evidence' ? 'image/png,image/jpeg,image/webp' : ['investment-documents','allocation-maps'].includes(selected.bucket) ? 'application/pdf' : 'application/pdf,image/png,image/jpeg,image/webp'"
               required @change="pickFile">
           </label>
-          <div><button :class="primaryButton" :disabled="busy">{{ selected.label }}</button></div>
-        </template>
+        <div class="flex flex-wrap gap-3">
+          <button :class="primaryButton" :disabled="busy">{{ selected.label }}</button>
+          <button type="button" class="rounded-lg border border-[#b8c9bf] px-4 py-2.5 font-semibold text-[#435c50] hover:bg-white"
+            :disabled="busy" @click="selection = ''">Choose a different action</button>
+        </div>
       </form>
     </section>
     <p v-if="feedback" role="status">{{ feedback }}</p>
